@@ -1,0 +1,83 @@
+-- Timestamps are UTC text in the fixed-width form 'YYYY-MM-DD HH:MM:SS.ffffff',
+-- so comparing them as strings compares them as instants.
+
+CREATE TABLE users (
+    id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+    username               TEXT    NOT NULL UNIQUE,
+    password_digest        TEXT,
+    admin                  INTEGER NOT NULL DEFAULT 0 CHECK (admin IN (0, 1)),
+    fin                    INTEGER NOT NULL DEFAULT 0 CHECK (fin IN (0, 1)),
+    invited_by_id          INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    invitation_accepted_at TEXT,
+    settings               TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(settings)),
+    created_at             TEXT    NOT NULL,
+    updated_at             TEXT    NOT NULL
+) STRICT;
+CREATE INDEX users_invited_by ON users (invited_by_id);
+
+CREATE TABLE matches (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    team_a     TEXT NOT NULL,
+    team_b     TEXT NOT NULL,
+    start      TEXT NOT NULL,
+    win_a      REAL,
+    tie        REAL,
+    win_b      REAL,
+    win_tie_a  REAL,
+    win_tie_b  REAL,
+    not_tie    REAL,
+    result_a   INTEGER,
+    result_b   INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX matches_start ON matches (start);
+
+CREATE TABLE answers (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id   INTEGER NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    result     TEXT    NOT NULL
+        CHECK (result IN ('win_a', 'tie', 'win_b', 'win_tie_a', 'win_tie_b', 'not_tie')),
+    locked     INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0, 1)),
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL,
+    UNIQUE (match_id, user_id)
+) STRICT;
+CREATE INDEX answers_user ON answers (user_id);
+
+CREATE TABLE push_subscriptions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    endpoint   TEXT    NOT NULL UNIQUE,
+    p256dh     TEXT    NOT NULL,
+    auth       TEXT    NOT NULL,
+    user_agent TEXT,
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL
+) STRICT;
+CREATE INDEX push_subscriptions_user ON push_subscriptions (user_id);
+
+-- One row per reminder window already covered, so reminders are never sent twice.
+CREATE TABLE match_reminders (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    match_id     INTEGER NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+    window_hours INTEGER NOT NULL,
+    created_at   TEXT    NOT NULL,
+    updated_at   TEXT    NOT NULL,
+    UNIQUE (user_id, match_id, window_hours)
+) STRICT;
+CREATE INDEX match_reminders_match ON match_reminders (match_id);
+
+-- Messages waiting for delivery. Rows are written in the same transaction as the
+-- change that caused them, so a restart never loses a notification.
+CREATE TABLE push_outbox (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    subscription_id INTEGER NOT NULL REFERENCES push_subscriptions (id) ON DELETE CASCADE,
+    payload         TEXT    NOT NULL,
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT    NOT NULL
+) STRICT;
+CREATE INDEX push_outbox_due ON push_outbox (next_attempt_at);
+CREATE INDEX push_outbox_subscription ON push_outbox (subscription_id);
