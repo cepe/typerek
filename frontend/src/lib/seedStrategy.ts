@@ -29,7 +29,7 @@ export interface SeedScore {
 
 // Score a seed over the finished matches with the same rule as a real bet: a pick
 // earns the match's odds for it when that outcome won, otherwise nothing. Mirrors
-// Typerek::Ranking::VirtualPlayers#score (odds rounded to 2dp, as in the backend).
+// the server's rule (odds rounded to 2dp, as in the backend).
 export function scoreSeed(seed: string, finished: Match[]): SeedScore {
   let points = 0
   let accuracy = 0

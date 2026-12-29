@@ -1,5 +1,5 @@
 // Which column the ranking table is ordered by. 'points' is the canonical,
-// prize-deciding order (mirrors Typerek::Ranking::Query on the backend); 'hits'
+// prize-deciding order (the same as on the backend); 'hits'
 // re-ranks by the number of correct bets ("trafienia") as an alternative view.
 export type RankSort = 'points' | 'hits'
 
@@ -20,7 +20,7 @@ interface Rankable {
 // equal key values (1, 1, 3). Ordering by 'hits' falls back to points (then
 // username) so equal-accuracy players keep a stable, sensible order, but the
 // *position* is shared for the same hit count. For 'points' this reproduces
-// Typerek::Ranking::Query exactly, so callers can recompute positions after
+// the server's ranking exactly, so callers can recompute positions after
 // inserting extra rows (e.g. virtual players) without diverging from the backend.
 export function rankEntries<T extends Rankable>(entries: T[], sort: RankSort): (T & { position: number })[] {
   const key = (entry: Rankable) => (sort === 'hits' ? entry.accuracy : entry.points)

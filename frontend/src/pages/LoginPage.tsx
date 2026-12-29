@@ -5,7 +5,6 @@ import { apiErrorMessage } from '@/api/client'
 import Alert from '@/components/Alert'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
-// Mirrors sessions/new.html.erb.
 export default function LoginPage() {
   const { isAuthenticated, signIn } = useAuth()
   const navigate = useNavigate()

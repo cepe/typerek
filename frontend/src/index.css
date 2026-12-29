@@ -3,8 +3,7 @@
 @tailwind utilities;
 
 /*
- * Design tokens & component classes for Typerek — ported verbatim from the Rails
- * app's app/frontend/styles/application.tailwind.css so the React UI is identical.
+ * Design tokens & component classes for Typerek.
  */
 
 @layer base {

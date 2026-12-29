@@ -2,7 +2,7 @@ import { useAuth } from '@/auth/AuthContext'
 import { useCurrentPool } from '@/lib/pool'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
-// Mirrors homes/show.html.erb — the static info page.
+// The static info page.
 const BET_DESCRIPTIONS: ReadonlyArray<readonly [string, string]> = [
   ['1', 'wygrana pierwszej drużyny'],
   ['X', 'remis'],

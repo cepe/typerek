@@ -95,7 +95,7 @@ function MatchSection({ matches }: { matches: Match[] }) {
   )
 }
 
-// Mirrors matches/index.html.erb (tabs Aktualne / Zakończone).
+// Tabs: Aktualne / Zakończone.
 export default function MatchesPage() {
   const { data, isLoading, isError } = useMatches()
   const { isAdmin } = useAuth()

@@ -37,7 +37,7 @@ function FinToggle({ user }: { user: User }) {
   )
 }
 
-// Mirrors users/index.html.erb (+ the activation-link card from users/create.html.erb).
+// Invitations and the list of accounts, for admins.
 export default function UsersPage() {
   const { user: me } = useAuth()
   const { data: users, isLoading, isError } = useUsers()

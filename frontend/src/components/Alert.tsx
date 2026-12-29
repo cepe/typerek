@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-// Flash message, mirroring the alert/notice banner from the Rails layout.
+// Alert or notice banner.
 export default function Alert({
   kind,
   children,

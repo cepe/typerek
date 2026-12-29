@@ -15,7 +15,6 @@ import { formatShort, formattedOdds, formattedScore, pointsDisplay } from '@/lib
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { useSettings } from '@/lib/settings'
 
-// Mirrors matches/show.html.erb.
 export default function MatchPage() {
   const { id = '' } = useParams()
   const { isAdmin, user } = useAuth()

@@ -5,8 +5,7 @@ import { useRanking } from '@/api/hooks'
 import { pointsDisplay } from '@/lib/format'
 import { poolTitle, useCurrentPool, usePoolScope } from '@/lib/pool'
 
-// Header + top navigation + footer, ported from the Rails application layout and
-// shared/_menu.html.erb.
+// Header + top navigation + footer.
 export default function Layout({ children }: { children: ReactNode }) {
   const { user, isAdmin, signOut } = useAuth()
   const navigate = useNavigate()

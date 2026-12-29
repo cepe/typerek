@@ -14,7 +14,7 @@ interface Props {
   started?: boolean
 }
 
-// The 1 / X / 2 / 1X / X2 / 12 row. Mirrors matches/_buttons.html.erb: a started
+// The 1 / X / 2 / 1X / X2 / 12 row. A started
 // match locks the pills, the chosen pill is highlighted, and a finished match
 // marks the viewer's own pick as a hit or a miss. A bet the viewer locked
 // (my_locked) is read-only too, until they unlock it via LockToggle.

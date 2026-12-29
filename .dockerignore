@@ -1,18 +1,9 @@
-# Keep the build context small and prevent host artifacts from clobbering the
-# image (e.g. node_modules is installed via `npm ci` inside the build).
-.git
-.gitignore
-node_modules
+# Only what the image is built from
+*
+!frontend
+!server
 frontend/node_modules
 frontend/dist
 server/target
-tmp
-log
-/public/assets
-.env
-.env.*
-.idea
-*.swp
-
-# Private notes and database dumps must never end up in an image
-/notes/
+**/.env*
+**/*.sqlite3*

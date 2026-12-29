@@ -1,7 +1,4 @@
 /** @type {import('tailwindcss').Config} */
-// Ported 1:1 from the Rails app's tailwind.config.js so the React UI keeps the
-// exact same design tokens. Only the `content` globs differ (they point at the
-// SPA sources instead of the ERB views).
 module.exports = {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   // Dark mode is toggled by adding the `dark` class to <html> (see src/lib/theme.ts).

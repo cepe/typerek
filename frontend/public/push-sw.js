@@ -1,7 +1,7 @@
 // Web Push handlers, imported into the generated Workbox service worker via
 // `workbox.importScripts` (see vite.config.ts). Kept as a plain, unbundled file so it
 // can live in public/ and be importScripts()'d at service-worker startup. The payload
-// shape ({ title, body, url }) is produced by Typerek::Push::Send on the backend.
+// shape ({ title, body, url }) is produced by server/src/push/notification.rs.
 
 self.addEventListener('push', (event) => {
   let data = {}

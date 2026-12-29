@@ -46,8 +46,7 @@ export default function MatchForm({ match, onSave }: MatchFormProps) {
     setError(null)
     setSaving(true)
 
-    // Only send the fields the corresponding section allows editing, mirroring the
-    // Rails form where disabled inputs are not submitted.
+    // Only send the fields the corresponding section allows editing.
     const attributes: Record<string, unknown> = { team_a: teamA, team_b: teamB }
     if (!oddsLocked) {
       for (const [key] of BET_TYPES) {

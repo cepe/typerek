@@ -83,7 +83,6 @@ function parseView(param: string | null): View {
   return 'table'
 }
 
-// Mirrors rankings/show.html.erb.
 export default function RankingPage() {
   const { data, isLoading, isError } = useRanking()
   const { user } = useAuth()

@@ -5,8 +5,8 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
 // During development the SPA calls the relative path /api/v1/... and Vite proxies
-// it to the Rails backend on :8000, so no CORS is needed. In production the SPA is
-// served from the same origin as the API (Phase 3), so the same relative base works.
+// it to the backend on :8000, so no CORS is needed. In production the SPA is served
+// from the same origin as the API, so the same relative base works.
 export default defineConfig({
   plugins: [
     react(),
@@ -44,9 +44,9 @@ export default defineConfig({
         // assets/ (~6 MB) — they'd bloat the install. They're runtime-cached on demand.
         globPatterns: ['**/*.{js,css,html,woff2}', 'pwa-*.png', 'maskable-*.png', 'icon.svg'],
         // Serve the SPA shell for client-side routes when offline, but never shadow the
-        // JSON API, the health check or Rails internals — those must hit the network.
+        // JSON API or the health check — those must hit the network.
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api/, /^\/up/, /^\/rails/],
+        navigateFallbackDenylist: [/^\/api/, /^\/up/],
         runtimeCaching: [
           {
             // Country/team flags (flag-icons) load lazily as individual SVGs. Cache each

@@ -8,7 +8,7 @@ import { Loading } from '@/components/Status'
 import type { AuthResult } from '@/api/types'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
-// Mirrors invitations/show.html.erb — validate the token, then set the password.
+// Validate the token, then set the password.
 export default function InvitationPage() {
   const { token = '' } = useParams()
   const { applyAuth } = useAuth()

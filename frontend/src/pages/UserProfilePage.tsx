@@ -7,7 +7,7 @@ import UserPositionChart from '@/components/UserPositionChart'
 import { formatDateLong, groupByDay } from '@/lib/format'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
-// Mirrors users/show.html.erb — a participant's bets on matches that have started.
+// A participant's bets on matches that have started.
 export default function UserProfilePage() {
   const { id = '' } = useParams()
   const { data, isLoading, isError } = useUserProfile(id)

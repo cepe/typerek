@@ -169,7 +169,7 @@ export function rulePick(rules: Rule[], match: Match): BetType | null {
 
 // Score the rules over the finished matches with the same rule as a real bet: the
 // pick earns the match's odds for it when that outcome won, otherwise nothing.
-// Mirrors scoreSeed / Typerek::Ranking::VirtualPlayers#score (odds rounded to 2dp).
+// Mirrors scoreSeed (odds rounded to 2dp).
 export function scoreRules(rules: Rule[], finished: Match[]): RuleScore {
   let points = 0
   let accuracy = 0

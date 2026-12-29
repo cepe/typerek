@@ -40,7 +40,7 @@ function Countdown({ start }: { start: string }) {
 }
 
 // Clickable match line: time on the left, then "TeamA <flag>  score  <flag> TeamB"
-// with the score centered. Mirrors matches/_match_line.html.erb.
+// with the score centered.
 // `started` can be passed from a parent that already holds the value to avoid a
 // duplicate hook call; when omitted, the component computes it internally.
 export default function MatchLine({ match, started }: { match: Match; started?: boolean }) {
