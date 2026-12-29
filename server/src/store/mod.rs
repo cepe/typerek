@@ -2,7 +2,11 @@
 
 pub mod answers;
 pub mod matches;
-pub mod push;
+pub mod outbox;
+pub mod participations;
+pub mod pools;
+pub mod reminders;
+pub mod subscriptions;
 mod timestamp;
 pub mod users;
 
@@ -31,6 +35,12 @@ impl Db {
              PRAGMA busy_timeout = 5000;",
         )?;
         Self::prepare(conn)
+    }
+
+    /// Opens a database that must exist already.
+    pub fn open_existing(path: &Path) -> Result<Self> {
+        ensure!(path.exists(), "there is no database at {}", path.display());
+        Self::open(path)
     }
 
     pub fn open_in_memory() -> Result<Self> {

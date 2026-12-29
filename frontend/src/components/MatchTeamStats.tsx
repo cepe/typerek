@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useMatches } from '@/api/hooks'
 import type { Match, MatchList } from '@/api/types'
+import PoolLink from '@/components/PoolLink'
 import Flag from './Flag'
 import { formatDayMonth, formattedScore } from '@/lib/format'
 import {
@@ -43,7 +43,7 @@ function PlayedRow({ match, team }: { match: Match; team: string }) {
   const outcome = teamOutcome(match, team)
   const badge = outcome ? OUTCOME[outcome] : null
   return (
-    <Link
+    <PoolLink
       to={`/matches/${match.id}`}
       className="flex items-center gap-2 px-4 py-2.5 hover:bg-black/5 sm:px-5 dark:hover:bg-white/5"
     >
@@ -77,7 +77,7 @@ function PlayedRow({ match, team }: { match: Match; team: string }) {
           </span>
         )}
       </span>
-    </Link>
+    </PoolLink>
   )
 }
 

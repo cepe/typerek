@@ -118,7 +118,6 @@ mod tests {
             username: "amy".into(),
             password_digest: password_digest.map(str::to_owned),
             admin: false,
-            fin: false,
             invited_by_id: None,
             active: false,
             settings: Settings::default(),

@@ -25,37 +25,54 @@ fn from_row(row: &Row<'_>) -> Result<Answer> {
     })
 }
 
-pub fn all(conn: &Connection) -> Result<Vec<Answer>> {
-    conn.prepare_cached("SELECT * FROM answers")?.query_map([], from_row)?.collect()
-}
+const SELECT: &str = "SELECT answers.*, participations.user_id
+                      FROM answers JOIN participations ON participations.id = participation_id";
 
-pub fn of_match(conn: &Connection, match_id: i64) -> Result<Vec<Answer>> {
-    conn.prepare_cached("SELECT * FROM answers WHERE match_id = ?")?
-        .query_map([match_id], from_row)?
+pub fn of_pool(conn: &Connection, pool_id: i64) -> Result<Vec<Answer>> {
+    conn.prepare_cached(&format!("{SELECT} WHERE pool_id = ?"))?
+        .query_map([pool_id], from_row)?
         .collect()
 }
 
-pub fn of_user(conn: &Connection, user_id: i64) -> Result<Vec<Answer>> {
-    conn.prepare_cached("SELECT * FROM answers WHERE user_id = ?")?
-        .query_map([user_id], from_row)?
+/// The bets on a match placed in the given pool.
+pub fn of_match(conn: &Connection, pool_id: i64, match_id: i64) -> Result<Vec<Answer>> {
+    conn.prepare_cached(&format!("{SELECT} WHERE pool_id = ? AND match_id = ?"))?
+        .query_map([pool_id, match_id], from_row)?
         .collect()
 }
 
-pub fn find(conn: &Connection, match_id: i64, user_id: i64) -> Result<Option<Answer>> {
-    conn.prepare_cached("SELECT * FROM answers WHERE match_id = ? AND user_id = ?")?
-        .query_row([match_id, user_id], from_row)
+pub fn of_user(conn: &Connection, pool_id: i64, user_id: i64) -> Result<Vec<Answer>> {
+    conn.prepare_cached(&format!("{SELECT} WHERE pool_id = ? AND user_id = ?"))?
+        .query_map([pool_id, user_id], from_row)?
+        .collect()
+}
+
+pub fn find(
+    conn: &Connection,
+    pool_id: i64,
+    match_id: i64,
+    user_id: i64,
+) -> Result<Option<Answer>> {
+    conn.prepare_cached(&format!("{SELECT} WHERE pool_id = ? AND match_id = ? AND user_id = ?"))?
+        .query_row([pool_id, match_id, user_id], from_row)
         .optional()
 }
 
-/// Inserts the answer, or replaces the user's existing one for that match.
-pub fn save(conn: &Connection, answer: &Answer) -> Result<()> {
+/// Whether the user has placed a bet in any pool.
+pub fn any_of_user(conn: &Connection, user_id: i64) -> Result<bool> {
+    conn.prepare_cached(&format!("{SELECT} WHERE user_id = ?"))?.exists([user_id])
+}
+
+/// Inserts a participant's answer, or replaces the existing one for that match.
+pub fn save(conn: &Connection, pool_id: i64, answer: &Answer) -> Result<()> {
     conn.prepare_cached(
-        "INSERT INTO answers (match_id, user_id, result, locked, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?5)
-         ON CONFLICT (match_id, user_id) DO UPDATE
+        "INSERT INTO answers (match_id, participation_id, result, locked, created_at, updated_at)
+         SELECT ?2, id, ?4, ?5, ?6, ?6 FROM participations WHERE pool_id = ?1 AND user_id = ?3
+         ON CONFLICT (match_id, participation_id) DO UPDATE
          SET result = excluded.result, locked = excluded.locked, updated_at = excluded.updated_at",
     )?
     .execute(params![
+        pool_id,
         answer.match_id,
         answer.user_id,
         answer.bet,

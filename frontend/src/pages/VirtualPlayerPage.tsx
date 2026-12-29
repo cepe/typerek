@@ -1,5 +1,6 @@
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { useVirtualPlayer } from '@/api/hooks'
+import PoolLink from '@/components/PoolLink'
 import { ErrorBox, Loading } from '@/components/Status'
 import MatchLine from '@/components/MatchLine'
 import BetGrid from '@/components/BetGrid'
@@ -27,9 +28,9 @@ export default function VirtualPlayerPage() {
 
   return (
     <>
-      <Link to="/ranking" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-brand">
+      <PoolLink to="/ranking" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-brand">
         <i className="fas fa-angle-left" aria-hidden="true" /> Ranking
-      </Link>
+      </PoolLink>
 
       <div className="mb-5">
         <h1 className="flex items-center gap-2">

@@ -1,4 +1,5 @@
 import { useAuth } from '@/auth/AuthContext'
+import { useCurrentPool } from '@/lib/pool'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
 // Mirrors homes/show.html.erb — the static info page.
@@ -16,6 +17,7 @@ export default function HomePage() {
   // Served by the backend (GET /api/v1/me) and therefore only available to
   // signed-in users; null when no invite link is configured.
   const discordUrl = useAuth().user?.discord_url
+  const pool = useCurrentPool()
 
   return (
     <section className="card card-body mx-auto max-w-3xl space-y-4 leading-relaxed text-ink/90">
@@ -36,7 +38,7 @@ export default function HomePage() {
       </div>
       <p>
         Cześć! Strona powstała, aby w gronie przyjaciół można było typować wyniki nadchodzących meczów
-        Mistrzostw Świata 2026. System działa podobnie do klasycznych zakładów bukmacherskich, z tą różnicą,
+        turnieju {pool?.tournament}. System działa podobnie do klasycznych zakładów bukmacherskich, z tą różnicą,
         że tutaj dostaje się punkty za każdy poprawnie wytypowany mecz.
       </p>
       <p>Dla każdego spotkania możemy wskazać jeden spośród 6 wyników:</p>

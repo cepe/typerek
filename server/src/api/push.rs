@@ -1,17 +1,14 @@
-use axum::Json as Body;
 use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
-use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use super::extract::{Admin, CurrentUser, Json};
 use super::validation::{Field, ValidationErrors};
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
-use crate::domain::{Settings, User};
-use crate::push as notifications;
-use crate::store::{push, users};
+use crate::push;
+use crate::store::subscriptions::{self, Device, NewSubscription};
 
 #[derive(Serialize)]
 pub struct DeviceView {
@@ -21,8 +18,8 @@ pub struct DeviceView {
     created_at: DateTime<Utc>,
 }
 
-impl From<push::Device> for DeviceView {
-    fn from(device: push::Device) -> Self {
+impl From<Device> for DeviceView {
+    fn from(device: Device) -> Self {
         Self {
             id: device.id,
             endpoint: device.endpoint,
@@ -35,9 +32,9 @@ impl From<push::Device> for DeviceView {
 pub async fn devices(
     State(app): State<AppState>,
     CurrentUser(user): CurrentUser,
-) -> ApiResult<Body<Vec<DeviceView>>> {
-    let devices = push::devices(&app.db.lock(), user.id)?;
-    Ok(Body(devices.into_iter().map(Into::into).collect()))
+) -> ApiResult<Json<Vec<DeviceView>>> {
+    let devices = subscriptions::of_user(&app.db.lock(), user.id)?;
+    Ok(Json(devices.into_iter().map(Into::into).collect()))
 }
 
 /// The browser's `PushSubscription` with a label for the device.
@@ -71,9 +68,7 @@ impl Subscription {
             ("auth", "Auth", &self.keys.auth),
         ];
         for (key, label, value) in fields {
-            if value.trim().is_empty() {
-                errors.add(Field { key, label }, "nie może być puste");
-            }
+            errors.require_present(Field { key, label }, value);
         }
         errors.into_result()
     }
@@ -87,17 +82,16 @@ pub async fn subscribe(
     request.subscription.validate()?;
     let mut conn = app.db.lock();
     let tx = conn.transaction()?;
-    push::subscribe(
+    subscriptions::save(
         &tx,
         user.id,
-        &push::NewSubscription {
+        &NewSubscription {
             endpoint: &request.subscription.endpoint,
             p256dh: &request.subscription.keys.p256dh,
             auth: &request.subscription.keys.auth,
             user_agent: request.user_agent.as_deref(),
         },
     )?;
-    sync_push_enabled(&tx, user)?;
     tx.commit()?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -114,24 +108,13 @@ pub async fn unsubscribe(
 ) -> ApiResult<StatusCode> {
     let mut conn = app.db.lock();
     let tx = conn.transaction()?;
-    push::unsubscribe(&tx, user.id, &request.endpoint)?;
-    sync_push_enabled(&tx, user)?;
+    subscriptions::remove(&tx, user.id, &request.endpoint)?;
     tx.commit()?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Notifications are on for an account exactly while it has a subscribed device.
-fn sync_push_enabled(conn: &Connection, user: User) -> rusqlite::Result<()> {
-    let push_enabled = !push::devices(conn, user.id)?.is_empty();
-    if user.settings.push_enabled == push_enabled {
-        return Ok(());
-    }
-    users::save_settings(conn, user.id, &Settings { push_enabled, ..user.settings })
-}
-
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default)]
-#[derive(Default)]
 pub struct Announcement {
     title: String,
     body: String,
@@ -148,15 +131,15 @@ pub async fn broadcast(
     }
     let mut conn = app.db.lock();
     let tx = conn.transaction()?;
-    notifications::broadcast(&tx, title, body)?;
+    push::broadcast(&tx, title, body)?;
     tx.commit()?;
-    app.outbox.wake();
+    app.push_signal.wake();
     Ok(StatusCode::ACCEPTED)
 }
 
 /// Runs the reminder job now instead of waiting for the schedule.
 pub async fn remind(State(app): State<AppState>, _: Admin) -> ApiResult<StatusCode> {
-    notifications::remind(&mut app.db.lock(), Utc::now())?;
-    app.outbox.wake();
+    push::remind(&mut app.db.lock(), Utc::now())?;
+    app.push_signal.wake();
     Ok(StatusCode::ACCEPTED)
 }

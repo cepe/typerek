@@ -45,26 +45,56 @@ Run the backend alongside it (`docker compose up -d web`). Other scripts: `npm r
 
 ## Rust backend
 
-[`server/`](server/) is a drop-in replacement for the Rails backend: the same `/api/v1`
-contract and the same SPA, in one small container with an SQLite file instead of
-PostgreSQL. It runs instead of the `web` and `postgres` services:
+[`server/`](server/) replaces the Rails backend with one small container and an SQLite
+file. It keeps every edition of the game: each tournament has its own matches, bets and
+ranking, and the newest one is shown by default. To start:
 
 ```bash
-export SECRET_KEY_BASE=...   # reuse the Rails value to keep everyone signed in
+export SECRET_KEY_BASE=...   # any long random string
 docker compose -f docker-compose.rust.yaml build
-docker compose -f docker-compose.rust.yaml run --rm typerek create-admin   # new installation
+TYPEREK_ADMIN_USERNAME=me TYPEREK_ADMIN_PASSWORD=... \
+  docker compose -f docker-compose.rust.yaml run --rm typerek create-admin
 docker compose -f docker-compose.rust.yaml up -d
 ```
 
-To move an existing installation, import a plain `pg_dump` instead of creating an admin.
-Accounts, passwords, bets and push subscriptions carry over; pending invitations have to
-be sent again.
+Then sign in, add a tournament under *Turnieje* and its matches under *Mecze*. Do this
+before inviting anyone. Players join a tournament by accepting an invitation or placing
+their first bet in it.
+
+Behind a reverse proxy, either pass `X-Forwarded-Proto` or set `PUBLIC_URL`, so that
+invitation links start with `https`.
+
+### Importing past editions
+
+`typerek import history.json` fills an empty database from the databases of the old
+versions, instead of `create-admin`. The manifest lists the editions, oldest first; dumps
+are plain `pg_dump` files of a single database, or the SQLite file of the first edition:
+
+```json
+{
+  "players": "players.csv",
+  "accounts": "2026",
+  "editions": [
+    { "id": "2024", "dump": "2024.sql", "tournament": "Euro 2024" },
+    { "id": "2026", "dump": "2026.sql", "tournament": "World Cup 2026", "rewarded_positions": 5 }
+  ]
+}
+```
+
+`players.csv` tells who is who, as people changed their usernames: the columns `osoba`
+(person), `nick` (username) and `edycje` (ids of the editions, separated by spaces).
+Accounts, passwords and settings come from the edition named in `accounts`; people known
+only from other editions get an account they can be invited to. E-mail addresses, comments
+and push subscriptions are not imported. The import stops if any ranking comes out
+different than in the original. See [`server/tests/history`](server/tests/history) for an
+example.
 
 ```bash
-docker compose exec postgres pg_dump -U postgres typerek_production > dump.sql
-docker compose -f docker-compose.rust.yaml run --rm -v "$PWD/dump.sql:/dump.sql:ro" \
-  typerek import-pg /dump.sql
+docker compose -f docker-compose.rust.yaml run --rm -v "$PWD/history:/history:ro" \
+  typerek import /history/history.json
 ```
+
+### Operation
 
 Back up with `typerek backup /data/backup.sqlite3`, which is safe while the server runs.
 `typerek help` lists all commands.
@@ -75,7 +105,7 @@ Back up with `typerek backup /data/backup.sqlite3`, which is safe while the serv
 | `PORT` | `8000` | Port to listen on |
 | `DATABASE_PATH` | `typerek.sqlite3` | SQLite file |
 | `PUBLIC_DIR` | `public` | The built SPA |
-| `REWARDED_POSITIONS` | `5` | Size of the prize zone |
+| `PUBLIC_URL` | from the request | Address used in invitation links |
 | `TYPEREK_DISCORD_URL` | unset | Invite shown to signed-in users |
 | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | unset | Web Push; generate keys with `typerek vapid-keys` |
 

@@ -1,18 +1,18 @@
 use std::collections::HashMap;
 
-use axum::Json as Body;
 use axum::extract::State;
+use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::extract::{Admin, CurrentUser, Id, Json};
+use super::extract::{Admin, CurrentUser, Id, InPool, Json};
 use super::validation::{Field, ValidationErrors};
 use super::views::{MatchDetail, MatchView, alphabetical_standings};
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
 use crate::betting::{place_bet, set_lock};
-use crate::domain::{Answer, Bet, Match, User};
+use crate::domain::{Answer, Bet, Match, Odds, Pool, User};
 use crate::push;
 use crate::store::{answers, matches};
 
@@ -25,18 +25,19 @@ pub struct MatchList {
 pub async fn index(
     State(app): State<AppState>,
     CurrentUser(user): CurrentUser,
-) -> ApiResult<Body<MatchList>> {
+    InPool(pool): InPool,
+) -> ApiResult<Json<MatchList>> {
     let conn = app.db.lock();
     let now = Utc::now();
     let mine: HashMap<i64, Answer> =
-        answers::of_user(&conn, user.id)?.into_iter().map(|a| (a.match_id, a)).collect();
+        answers::of_user(&conn, pool.id, user.id)?.into_iter().map(|a| (a.match_id, a)).collect();
     let view = |game: Match| {
         let answer = mine.get(&game.id);
         MatchView::new(game, answer, now)
     };
     let (finished, not_finished): (Vec<_>, Vec<_>) =
-        matches::all(&conn)?.into_iter().partition(Match::finished);
-    Ok(Body(MatchList {
+        matches::of_tournament(&conn, pool.tournament_id)?.into_iter().partition(Match::finished);
+    Ok(Json(MatchList {
         // Upcoming matches soonest first, results latest first.
         not_finished: not_finished.into_iter().map(view).collect(),
         finished: finished.into_iter().rev().map(view).collect(),
@@ -46,16 +47,22 @@ pub async fn index(
 pub async fn show(
     State(app): State<AppState>,
     CurrentUser(user): CurrentUser,
+    InPool(pool): InPool,
     Id(id): Id,
-) -> ApiResult<Body<MatchDetail>> {
+) -> ApiResult<Json<MatchDetail>> {
     let conn = app.db.lock();
-    let game = matches::find(&conn, id)?.ok_or(ApiError::NotFound)?;
-    Ok(Body(detail(&conn, game, &user)?))
+    let game = matches::find(&conn, pool.tournament_id, id)?.ok_or(ApiError::NotFound)?;
+    Ok(Json(detail(&conn, &pool, game, &user)?))
 }
 
-fn detail(conn: &Connection, game: Match, viewer: &User) -> rusqlite::Result<MatchDetail> {
-    let answers = answers::of_match(conn, game.id)?;
-    let standings = alphabetical_standings(conn)?;
+fn detail(
+    conn: &Connection,
+    pool: &Pool,
+    game: Match,
+    viewer: &User,
+) -> rusqlite::Result<MatchDetail> {
+    let answers = answers::of_match(conn, pool.id, game.id)?;
+    let standings = alphabetical_standings(conn, pool)?;
     Ok(MatchDetail::new(game, viewer, &answers, &standings, Utc::now()))
 }
 
@@ -91,6 +98,23 @@ pub struct MatchPatch {
 }
 
 impl MatchPatch {
+    /// A new match made of these fields, of which the teams and the start are required.
+    fn into_match(self) -> ApiResult<Match> {
+        let missing = Field { key: "start", label: "Start" };
+        let start = self.start.ok_or_else(|| ApiError::blank(missing))?;
+        let blank = Match {
+            id: 0,
+            team_a: String::new(),
+            team_b: String::new(),
+            start,
+            odds: Odds::default(),
+            result_a: None,
+            result_b: None,
+        };
+        let teams = (self.team_a.unwrap_or_default(), self.team_b.unwrap_or_default());
+        Self { team_a: Some(teams.0), team_b: Some(teams.1), ..self }.apply_to(blank)
+    }
+
     /// The match with the changes applied, if they are all valid.
     fn apply_to(self, mut game: Match) -> ApiResult<Match> {
         let mut errors = ValidationErrors::default();
@@ -149,25 +173,54 @@ impl MatchPatch {
     }
 }
 
+pub async fn create(
+    State(app): State<AppState>,
+    Admin(user): Admin,
+    InPool(pool): InPool,
+    Json(fields): Json<MatchPatch>,
+) -> ApiResult<(StatusCode, Json<MatchDetail>)> {
+    let mut game = fields.into_match()?;
+    let conn = app.db.lock();
+    game.id = matches::create(&conn, pool.tournament_id, &game)?;
+    Ok((StatusCode::CREATED, Json(detail(&conn, &pool, game, &user)?)))
+}
+
 pub async fn update(
     State(app): State<AppState>,
     Admin(user): Admin,
+    InPool(pool): InPool,
     Id(id): Id,
     Json(patch): Json<MatchPatch>,
-) -> ApiResult<Body<MatchDetail>> {
+) -> ApiResult<Json<MatchDetail>> {
     let mut conn = app.db.lock();
     let tx = conn.transaction()?;
-    let before = matches::find(&tx, id)?.ok_or(ApiError::NotFound)?;
+    let before = matches::find(&tx, pool.tournament_id, id)?.ok_or(ApiError::NotFound)?;
     let was_finished = before.finished();
     let game = patch.apply_to(before)?;
     matches::update(&tx, &game)?;
     // Only entering the result is news; later corrections are not.
     if !was_finished && game.finished() {
-        push::match_result(&tx, &game)?;
-        app.outbox.wake();
+        push::match_result(&tx, pool.tournament_id, &game)?;
+        app.push_signal.wake();
     }
     tx.commit()?;
-    Ok(Body(detail(&conn, game, &user)?))
+    Ok(Json(detail(&conn, &pool, game, &user)?))
+}
+
+/// Deletes a match that has not started, together with the bets on it.
+pub async fn destroy(
+    State(app): State<AppState>,
+    _: Admin,
+    InPool(pool): InPool,
+    Id(id): Id,
+) -> ApiResult<StatusCode> {
+    let conn = app.db.lock();
+    let game = matches::find(&conn, pool.tournament_id, id)?.ok_or(ApiError::NotFound)?;
+    if game.started(Utc::now()) {
+        return Err(ApiError::Unprocessable("Mecz już się rozpoczął.".to_owned()));
+    }
+    matches::delete(&conn, id)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Serialize)]
@@ -191,11 +244,15 @@ pub struct BetRequest {
 pub async fn bet(
     State(app): State<AppState>,
     CurrentUser(user): CurrentUser,
+    InPool(pool): InPool,
     Id(id): Id,
     Json(request): Json<BetRequest>,
-) -> ApiResult<Body<AnswerView>> {
-    let answer = place_bet(&app.db.lock(), &user, id, request.result, Utc::now())?;
-    Ok(Body(answer.into()))
+) -> ApiResult<Json<AnswerView>> {
+    let mut conn = app.db.lock();
+    let tx = conn.transaction()?;
+    let answer = place_bet(&tx, &pool, &user, id, request.result, Utc::now())?;
+    tx.commit()?;
+    Ok(Json(answer.into()))
 }
 
 #[derive(Deserialize)]
@@ -206,9 +263,10 @@ pub struct LockRequest {
 pub async fn lock(
     State(app): State<AppState>,
     CurrentUser(user): CurrentUser,
+    InPool(pool): InPool,
     Id(id): Id,
     Json(request): Json<LockRequest>,
-) -> ApiResult<Body<AnswerView>> {
-    let answer = set_lock(&app.db.lock(), &user, id, request.locked, Utc::now())?;
-    Ok(Body(answer.into()))
+) -> ApiResult<Json<AnswerView>> {
+    let answer = set_lock(&app.db.lock(), &pool, &user, id, request.locked, Utc::now())?;
+    Ok(Json(answer.into()))
 }

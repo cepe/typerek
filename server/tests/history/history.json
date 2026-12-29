@@ -1,0 +1,9 @@
+{
+  "players": "players.csv",
+  "accounts": "new",
+  "editions": [
+    { "id": "old", "dump": "old.sql", "tournament": "Euro 2024" },
+    { "id": "side", "dump": "side.sql", "tournament": "Euro 2024", "pool": "side" },
+    { "id": "new", "dump": "new.sql", "tournament": "World Cup 2026", "rewarded_positions": 5 }
+  ]
+}

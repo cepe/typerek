@@ -11,9 +11,9 @@ use tower::ServiceExt;
 use typerek::api;
 use typerek::app::{App, AppState};
 use typerek::config::{Config, Vapid};
-use typerek::domain::{Settings, User};
+use typerek::domain::{Pool, Settings, User};
 use typerek::passwords::Passwords;
-use typerek::store::{Db, Timestamp, users};
+use typerek::store::{Db, Timestamp, participations, pools, users};
 
 /// The lowest cost bcrypt accepts, to keep the tests fast.
 const BCRYPT_COST: u32 = 4;
@@ -72,21 +72,40 @@ impl TestApp {
             database_path: ":memory:".into(),
             public_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/public").into(),
             secret: "test-secret".into(),
-            rewarded_positions: 5,
+            public_url: None,
             discord_url: None,
             vapid,
         };
         let passwords = Passwords::new(BCRYPT_COST).unwrap();
         let state = App::new(config, Db::open_in_memory().unwrap(), passwords).unwrap();
-        Self { router: api::router(state.clone()), state }
+        let app = Self { router: api::router(state.clone()), state };
+        app.pool("Euro 2028", None);
+        app
     }
 
-    /// An active user whose password is [`PASSWORD`].
+    /// Adds a pool, which becomes the default one. There is one from the start.
+    pub fn pool(&self, tournament: &str, name: Option<&str>) -> Pool {
+        pools::create(&self.state.db.lock(), tournament, name, 5).unwrap()
+    }
+
+    pub fn join(&self, pool: &Pool, user: &User) {
+        participations::join(&self.state.db.lock(), pool.id, user.id).unwrap();
+    }
+
+    fn newest_pool(&self) -> Pool {
+        pools::newest(&self.state.db.lock()).unwrap().unwrap()
+    }
+
+    /// An active participant of the newest pool whose password is [`PASSWORD`].
     pub fn user(&self, username: &str) -> User {
         let digest = bcrypt::hash(PASSWORD, BCRYPT_COST).unwrap();
-        let conn = self.state.db.lock();
-        let user = users::invite(&conn, username, None).unwrap();
-        users::activate(&conn, user.id, &digest).unwrap()
+        let user = {
+            let conn = self.state.db.lock();
+            let user = users::invite(&conn, username, None).unwrap();
+            users::activate(&conn, user.id, &digest).unwrap()
+        };
+        self.join(&self.newest_pool(), &user);
+        user
     }
 
     pub fn admin(&self) -> User {
@@ -100,37 +119,38 @@ impl TestApp {
     }
 
     pub fn configure(&self, user: &User, change: impl FnOnce(&mut Settings)) {
-        let mut settings = user.settings.clone();
-        change(&mut settings);
-        users::save_settings(&self.state.db.lock(), user.id, &settings).unwrap();
+        users::update_settings(&self.state.db.lock(), user.id, change).unwrap();
     }
 
     pub fn game(&self, game: &Game) -> i64 {
         let now = Utc::now();
+        let tournament = self.newest_pool().tournament_id;
         let conn = self.state.db.lock();
         conn.execute(
-            "INSERT INTO matches (team_a, team_b, start, win_a, tie, win_b, win_tie_a,
+            "INSERT INTO matches (tournament_id, team_a, team_b, start, win_a, tie, win_b, win_tie_a,
                                   win_tie_b, not_tie, result_a, result_b, created_at, updated_at)
-             VALUES ('Polska', 'Niemcy', ?1, 1.5, 3.2, 4.0, 1.1, 2.1, 1.2, ?2, ?3, ?4, ?4)",
+             VALUES (?5, 'Polska', 'Niemcy', ?1, 1.5, 3.2, 4.0, 1.1, 2.1, 1.2, ?2, ?3, ?4, ?4)",
             params![
                 Timestamp(now + game.starts_in),
                 game.score.map(|(a, _)| a),
                 game.score.map(|(_, b)| b),
                 Timestamp(now),
+                tournament,
             ],
         )
         .unwrap();
         conn.last_insert_rowid()
     }
 
-    /// Records a bet directly, regardless of when the match starts.
+    /// Records a bet in the newest pool directly, regardless of when the match starts.
     pub fn answer(&self, game: i64, user: &User, bet: &str) {
         self.state
             .db
             .lock()
             .execute(
-                "INSERT INTO answers (match_id, user_id, result, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?4)",
+                "INSERT INTO answers (match_id, participation_id, result, created_at, updated_at)
+                 SELECT ?1, id, ?3, ?4, ?4 FROM participations
+                 WHERE user_id = ?2 ORDER BY pool_id DESC LIMIT 1",
                 params![game, user.id, bet, Timestamp::now()],
             )
             .unwrap();

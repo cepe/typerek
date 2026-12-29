@@ -1,7 +1,8 @@
 import { Fragment, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useMatches, useRanking } from '@/api/hooks'
 import { useAuth } from '@/auth/AuthContext'
+import PoolLink from '@/components/PoolLink'
 import { ErrorBox, Loading } from '@/components/Status'
 import RankingBumpChart from '@/components/RankingBumpChart'
 import RankingPointsChart from '@/components/RankingPointsChart'
@@ -248,7 +249,7 @@ export default function RankingPage() {
   )
 
   // Prize zone: the top N places are "in the money" (N decided per season, see
-  // CurrentUser#rewarded_positions). Entries are sorted by position asc, so the
+  // Ranking#rewarded_positions). Entries are sorted by position asc, so the
   // zone is the contiguous prefix `position <= rewarded` — which also covers ties
   // straddling the cutoff. cutoffPoints is the weakest score still in the zone;
   // firstOutPoints is the best score just outside it.
@@ -256,7 +257,7 @@ export default function RankingPage() {
   // disables it wholesale by forcing rewarded to 0 (cascades through prizeCount, the
   // hints and the badge colours). It always reads from `entries`, the canonical
   // points order — so virtual players, which never touch that, leave it intact.
-  const rewarded = augmented ? 0 : user?.rewarded_positions ?? 0
+  const rewarded = augmented ? 0 : data?.rewarded_positions ?? 0
   const prizeCount = rewarded > 0 ? entries.filter((entry) => entry.position <= rewarded).length : 0
   const cutoffPoints = prizeCount > 0 ? entries[prizeCount - 1].points : null
   const firstOutPoints = prizeCount < entries.length ? entries[prizeCount]?.points ?? null : null
@@ -504,7 +505,7 @@ export default function RankingPage() {
                           </span>
                         </span>
                       ) : virtual ? (
-                        <Link
+                        <PoolLink
                           to={`/ranking/virtual/${entry.virtualKey}`}
                           className="inline-flex items-center gap-1.5 text-muted hover:text-brand"
                         >
@@ -512,11 +513,11 @@ export default function RankingPage() {
                           <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
                             wirtualny
                           </span>
-                        </Link>
+                        </PoolLink>
                       ) : (
-                        <Link to={`/users/${entry.user.id}`} className="text-ink hover:text-brand">
+                        <PoolLink to={`/users/${entry.user.id}`} className="text-ink hover:text-brand">
                           {entry.user.username}
-                        </Link>
+                        </PoolLink>
                       )}
                       {me && <span className="ml-1 text-xs font-normal text-brand">(Ty)</span>}
                     </span>

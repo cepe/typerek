@@ -1,8 +1,10 @@
+use std::collections::HashSet;
+
 use rusqlite::{Connection, Result};
 use serde::Serialize;
 
-use crate::domain::{Match, Settings, User};
-use crate::store::{push, users};
+use crate::domain::{Match, Pool, Settings};
+use crate::store::{outbox, participations, pools, users};
 
 /// The payload expected by the service worker (`frontend/public/push-sw.js`).
 #[derive(Debug, Serialize)]
@@ -14,46 +16,51 @@ pub(super) struct Notification<'a> {
 }
 
 impl Notification<'_> {
-    pub(super) fn enqueue_for<'a>(
+    /// Queues the notification for the users with the given ids.
+    pub(super) fn enqueue_for(
         &self,
         conn: &Connection,
-        recipients: impl IntoIterator<Item = &'a User>,
+        user_ids: impl IntoIterator<Item = i64>,
     ) -> Result<()> {
         let payload = serde_json::to_string(self)
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
-        recipients.into_iter().try_for_each(|user| push::enqueue(conn, user.id, &payload))
+        user_ids.into_iter().try_for_each(|id| outbox::enqueue(conn, id, &payload))
     }
 }
 
 /// Queues an announcement to everyone who opted in.
 pub fn broadcast(conn: &Connection, title: &str, body: &str) -> Result<()> {
-    enqueue_where(conn, |settings| settings.push_enabled, &Notification { title, body, url: "/" })
+    let recipients = subscribers(conn, |settings| settings.push_enabled)?;
+    Notification { title, body, url: "/" }.enqueue_for(conn, recipients)
 }
 
-/// Queues the news that a match result was entered. Everyone who opted in gets it,
-/// bettor or not, since the ranking concerns them all.
-pub fn match_result(conn: &Connection, game: &Match) -> Result<()> {
+/// Queues the news that a match result was entered. Every participant who opted in gets
+/// it, bettor or not, since the ranking concerns them all.
+pub fn match_result(conn: &Connection, tournament_id: i64, game: &Match) -> Result<()> {
     let Some((a, b)) = game.score() else { return Ok(()) };
-    enqueue_where(
-        conn,
-        Settings::wants_results,
-        &Notification {
+    let willing = subscribers(conn, Settings::wants_results)?;
+    for pool in pools::of_tournament(conn, tournament_id)? {
+        let participants = participations::of_pool(conn, pool.id)?;
+        let recipients = participants.iter().map(|p| p.user_id).filter(|id| willing.contains(id));
+        Notification {
             title: "Wpisano wynik meczu",
             body: &format!("{} {a}–{b} {}. Ranking zaktualizowany.", game.team_a, game.team_b),
-            url: &match_url(game),
-        },
-    )
+            url: &match_url(&pool, game),
+        }
+        .enqueue_for(conn, recipients)?;
+    }
+    Ok(())
 }
 
-pub(super) fn match_url(game: &Match) -> String {
-    format!("/matches/{}", game.id)
-}
-
-fn enqueue_where(
+/// Ids of the users whose settings meet the condition.
+pub(super) fn subscribers(
     conn: &Connection,
     wants: impl Fn(&Settings) -> bool,
-    notification: &Notification<'_>,
-) -> Result<()> {
+) -> Result<HashSet<i64>> {
     let users = users::all(conn)?;
-    notification.enqueue_for(conn, users.iter().filter(|user| wants(&user.settings)))
+    Ok(users.iter().filter(|user| wants(&user.settings)).map(|user| user.id).collect())
+}
+
+pub(super) fn match_url(pool: &Pool, game: &Match) -> String {
+    format!("/pools/{}/matches/{}", pool.id, game.id)
 }

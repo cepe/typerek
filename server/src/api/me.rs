@@ -1,4 +1,3 @@
-use axum::Json as Body;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 
@@ -12,8 +11,8 @@ use crate::store::users;
 pub async fn show(
     State(app): State<AppState>,
     CurrentUser(user): CurrentUser,
-) -> ApiResult<Body<CurrentUserView>> {
-    Ok(Body(CurrentUserView::load(&app, &app.db.lock(), user)?))
+) -> ApiResult<Json<CurrentUserView>> {
+    Ok(Json(CurrentUserView::new(&app, user)))
 }
 
 #[derive(Deserialize)]
@@ -83,11 +82,14 @@ pub async fn update_settings(
     State(app): State<AppState>,
     CurrentUser(user): CurrentUser,
     Json(request): Json<SettingsRequest>,
-) -> ApiResult<Body<SettingsResponse>> {
-    let mut settings = user.settings;
-    request.settings.apply_to(&mut settings, user.id);
-    users::save_settings(&app.db.lock(), user.id, &settings)?;
-    Ok(Body(SettingsResponse { settings }))
+) -> ApiResult<Json<SettingsResponse>> {
+    let mut conn = app.db.lock();
+    let tx = conn.transaction()?;
+    let settings = users::update_settings(&tx, user.id, |settings| {
+        request.settings.apply_to(settings, user.id);
+    })?;
+    tx.commit()?;
+    Ok(Json(SettingsResponse { settings }))
 }
 
 /// How many users have each preference switched on. The push sub-toggles are left out:
@@ -108,12 +110,12 @@ pub struct SettingsStats {
 pub async fn settings_stats(
     State(app): State<AppState>,
     _: CurrentUser,
-) -> ApiResult<Body<SettingsStats>> {
+) -> ApiResult<Json<SettingsStats>> {
     let users = users::all(&app.db.lock())?;
     let count = |enabled: fn(&Settings) -> bool| {
         users.iter().filter(|user| enabled(&user.settings)).count()
     };
-    Ok(Body(SettingsStats {
+    Ok(Json(SettingsStats {
         drzewko_mode: count(|s| s.drzewko_mode),
         bet_lock: count(|s| s.bet_lock),
         push_enabled: count(|s| s.push_enabled),

@@ -2,12 +2,14 @@ import { useSearchParams } from 'react-router-dom'
 import { useMatches, usePlaceBet } from '@/api/hooks'
 import { formatDateLong, groupByDay, relativeDay } from '@/lib/format'
 import { BET_LEGEND, BET_TYPES } from '@/lib/bets'
+import PoolLink from '@/components/PoolLink'
 import MatchLine from '@/components/MatchLine'
 import { useLocalStarted } from '@/lib/useLocalStarted'
 import BetGrid from '@/components/BetGrid'
 import LockToggle from '@/components/LockToggle'
 import { ErrorBox, Loading } from '@/components/Status'
 import type { BetType, Match } from '@/api/types'
+import { useAuth } from '@/auth/AuthContext'
 import { useSettings } from '@/lib/settings'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { useSwipeTabs } from '@/lib/useSwipeTabs'
@@ -96,12 +98,15 @@ function MatchSection({ matches }: { matches: Match[] }) {
 // Mirrors matches/index.html.erb (tabs Aktualne / Zakończone).
 export default function MatchesPage() {
   const { data, isLoading, isError } = useMatches()
+  const { isAdmin } = useAuth()
   // The active tab lives in the URL (?status=finished) so a refresh or a shared
   // link keeps you on the same tab.
   const [searchParams, setSearchParams] = useSearchParams()
-  const tab: 'future' | 'finished' = searchParams.get('status') === 'finished' ? 'finished' : 'future'
+  // Without it, show the upcoming matches as long as there are any.
+  const status = searchParams.get('status') ?? (data?.not_finished.length === 0 && data.finished.length > 0 ? 'finished' : 'future')
+  const tab: 'future' | 'finished' = status === 'finished' ? 'finished' : 'future'
   const selectTab = (next: 'future' | 'finished') =>
-    setSearchParams(next === 'finished' ? { status: 'finished' } : {}, { replace: true })
+    setSearchParams({ status: next }, { replace: true })
   // Mobile: swipe left/right to move between the Aktualne / Zakończone tabs. navKey
   // changes only on a swipe, so the slide-in animation replays for swipes but not
   // for a tab click.
@@ -114,9 +119,16 @@ export default function MatchesPage() {
 
   return (
     <div>
-      <h1 className="mb-4 flex items-center gap-2">
-        <i className="fas fa-futbol text-brand" aria-hidden="true" /> Mecze
-      </h1>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h1 className="flex items-center gap-2">
+          <i className="fas fa-futbol text-brand" aria-hidden="true" /> Mecze
+        </h1>
+        {isAdmin && (
+          <PoolLink to="/matches/new" className="btn btn-outline btn-sm">
+            <i className="fas fa-plus" aria-hidden="true" /> Dodaj mecz
+          </PoolLink>
+        )}
+      </div>
 
       <div className="mb-5 flex border-b border-line">
         <button type="button" onClick={() => selectTab('future')} className={`tab${tab === 'future' ? ' tab-active' : ''}`}>

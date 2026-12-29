@@ -7,9 +7,8 @@ pub struct User {
     /// Missing until the invitation is accepted.
     pub password_digest: Option<String>,
     pub admin: bool,
-    pub fin: bool,
     pub invited_by_id: Option<i64>,
-    /// Whether the invitation was accepted; only active users are ranked.
+    /// Whether the invitation was accepted.
     pub active: bool,
     pub settings: Settings,
 }

@@ -3,6 +3,8 @@ use axum::http::{HeaderMap, HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::Response;
 
+use crate::config::Config;
+
 const HSTS: HeaderValue = HeaderValue::from_static("max-age=63072000; includeSubDomains");
 
 /// Adds the security and caching headers.
@@ -32,8 +34,11 @@ pub async fn set(request: Request, next: Next) -> Response {
     response
 }
 
-/// The public address of this server, as seen through the reverse proxy.
-pub fn base_url(headers: &HeaderMap) -> String {
+/// The public address of this server: configured, or as seen through the reverse proxy.
+pub fn base_url(config: &Config, headers: &HeaderMap) -> String {
+    if let Some(url) = &config.public_url {
+        return url.trim_end_matches('/').to_owned();
+    }
     let host = text(headers, "x-forwarded-host").or(text(headers, "host")).unwrap_or("localhost");
     let scheme = if is_https(headers) { "https" } else { "http" };
     format!("{scheme}://{host}")

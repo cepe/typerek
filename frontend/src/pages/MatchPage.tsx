@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { useMatch, usePlaceBet } from '@/api/hooks'
 import type { BetType } from '@/api/types'
 import { useAuth } from '@/auth/AuthContext'
+import PoolLink from '@/components/PoolLink'
 import { ErrorBox, Loading } from '@/components/Status'
 import Flag from '@/components/Flag'
 import BetGrid from '@/components/BetGrid'
@@ -48,16 +49,16 @@ export default function MatchPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <Link to="/matches" className="inline-flex items-center gap-1 text-sm text-muted hover:text-brand">
+      <PoolLink to="/matches" className="inline-flex items-center gap-1 text-sm text-muted hover:text-brand">
         <i className="fas fa-angle-left" aria-hidden="true" /> Mecze
-      </Link>
+      </PoolLink>
 
       <section className="card card-body">
         {isAdmin && (
           <div className="mb-3 flex justify-end">
-            <Link to={`/matches/${match.id}/edit`} className="btn btn-outline btn-sm">
+            <PoolLink to={`/matches/${match.id}/edit`} className="btn btn-outline btn-sm">
               <i className="fas fa-pencil" aria-hidden="true" /> Edytuj
-            </Link>
+            </PoolLink>
           </div>
         )}
         <div className="flex items-center justify-center gap-2 sm:gap-3">
@@ -183,9 +184,9 @@ export default function MatchPage() {
                       <i className={`${fav ? 'fas' : 'far'} fa-star`} aria-hidden="true" />
                     </button>
                   )}
-                  <Link to={`/users/${participant.user.id}`} className="truncate text-ink hover:text-brand">
+                  <PoolLink to={`/users/${participant.user.id}`} className="truncate text-ink hover:text-brand">
                     {participant.user.username}
-                  </Link>
+                  </PoolLink>
                   {/* In ranking order, show the player's current points right-aligned in
                       a fixed column (ml-auto against the flex-1 name), so they line up
                       down the list and it's easy to work out how a correct bet (its odds

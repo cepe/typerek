@@ -15,6 +15,7 @@ use base64::prelude::BASE64_URL_SAFE_NO_PAD;
 use chrono::{TimeDelta, Utc};
 use common::{Game, TestApp};
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 use typerek::config::Vapid;
 use typerek::domain::User;
 use typerek::push;
@@ -82,6 +83,8 @@ async fn a_device_moves_to_whoever_subscribed_last() {
         subscribe(&app, user, "https://push.example.com/1", &SecretKey::generate()).await;
     }
     assert_eq!(app.query("SELECT user_id FROM push_subscriptions"), bob.id);
+    assert!(!app.reload(amy.id).settings.push_enabled);
+    assert!(app.reload(bob.id).settings.push_enabled);
 }
 
 #[tokio::test]
@@ -140,6 +143,88 @@ async fn reminds_once_per_window_about_matches_without_a_bet() {
     assert_eq!((app.query(QUEUED), app.query(REMINDED)), (2, 3));
 }
 
+#[tokio::test]
+async fn only_participants_are_reminded() {
+    let app = TestApp::new();
+    let amy = subscriber(&app, "amy").await;
+    let next = app.pool("World Cup 2030", None);
+    app.game(&Game::starting_in(TimeDelta::hours(23)));
+    remind(&app);
+    assert_eq!(app.query(QUEUED), 0);
+    app.join(&next, &amy);
+    remind(&app);
+    assert_eq!(app.query(QUEUED), 1);
+    let url = format!("SELECT payload LIKE '%\"/pools/{}/matches/%' FROM push_outbox", next.id);
+    assert_eq!(app.query(&url), 1);
+}
+
+#[tokio::test]
+async fn admins_send_reminders_on_demand() {
+    let app = TestApp::new();
+    let (admin, amy) = (app.admin(), subscriber(&app, "amy").await);
+    app.game(&Game::starting_in(TimeDelta::hours(5)));
+    let send = |user| app.send(Method::POST, "/api/v1/push/reminders", user, Value::Null);
+    assert_eq!(send(&amy).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(app.query(QUEUED), 0);
+    assert_eq!(send(&admin).await.status, StatusCode::ACCEPTED);
+    assert_eq!(app.query(QUEUED), 1);
+}
+
+/// Runs the delivery worker until the query returns 1.
+async fn deliver_until(app: &TestApp, settled: &str) {
+    let (stop, stopped) = oneshot::channel();
+    let worker = tokio::spawn(push::run_worker(app.state.clone(), stopped));
+    for _ in 0..200 {
+        if app.query(settled) == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    drop(stop);
+    worker.await.unwrap().unwrap();
+    assert_eq!(app.query(settled), 1);
+}
+
+#[tokio::test]
+async fn gives_up_after_repeated_failures() {
+    let app = app_with_vapid();
+    let (admin, amy) = (app.admin(), app.user("amy"));
+    let (service, received) = push_service().await;
+    subscribe(&app, &amy, &format!("{service}/500"), &SecretKey::generate()).await;
+    let body = json!({ "title": "Cześć", "body": "Test" });
+    app.send(Method::POST, "/api/v1/push/broadcast", &admin, body).await;
+    for attempt in 1..5 {
+        deliver_until(&app, &format!("SELECT attempts = {attempt} FROM push_outbox")).await;
+        // The next attempt is not due yet; pretend the time has come.
+        let sql = "UPDATE push_outbox SET next_attempt_at = '2000-01-01 00:00:00.000000'";
+        assert_eq!(
+            app.query("SELECT next_attempt_at > strftime('%Y-%m-%d %H:%M:%S') FROM push_outbox"),
+            1
+        );
+        app.state.db.lock().execute(sql, []).unwrap();
+    }
+    deliver_until(&app, "SELECT count(*) = 0 FROM push_outbox").await;
+    assert_eq!(received.lock().unwrap().len(), 5);
+    assert_eq!(app.query("SELECT count(*) FROM push_subscriptions"), 1);
+}
+
+#[tokio::test]
+async fn discards_messages_without_vapid_keys() {
+    let app = TestApp::new();
+    let admin = app.admin();
+    subscriber(&app, "amy").await;
+    let body = json!({ "title": "Cześć", "body": "Test" });
+    app.send(Method::POST, "/api/v1/push/broadcast", &admin, body).await;
+    assert_eq!(app.query(QUEUED), 1);
+    deliver_until(&app, "SELECT count(*) = 0 FROM push_outbox").await;
+    assert!(app.reload(2).settings.push_enabled);
+}
+
+fn app_with_vapid() -> TestApp {
+    let (_, private_key) = push::generate_keys();
+    TestApp::with_vapid(Some(Vapid { private_key, subject: "mailto:a@b.c".into() }))
+}
+
 type Received = Arc<Mutex<Vec<(HeaderMap, Bytes)>>>;
 
 /// Accepts messages like a push service would: `/201` delivers, `/410` has expired.
@@ -163,8 +248,7 @@ async fn push_service() -> (String, Received) {
 
 #[tokio::test]
 async fn delivers_encrypted_messages_and_forgets_expired_devices() {
-    let (_, private_key) = push::generate_keys();
-    let app = TestApp::with_vapid(Some(Vapid { private_key, subject: "mailto:a@b.c".into() }));
+    let app = app_with_vapid();
     let (admin, amy) = (app.admin(), app.user("amy"));
     let (service, received) = push_service().await;
     let key = SecretKey::generate();
@@ -172,21 +256,14 @@ async fn delivers_encrypted_messages_and_forgets_expired_devices() {
         subscribe(&app, &amy, &format!("{service}/{status}"), &key).await;
     }
 
-    tokio::spawn(push::run_worker(app.state.clone()));
     let body = json!({ "title": "Cześć", "body": "Test" });
     app.send(Method::POST, "/api/v1/push/broadcast", &admin, body).await;
-    let settled = "SELECT count(*) = 1 AND min(attempts) = 1 FROM push_outbox";
-    for _ in 0..200 {
-        if received.lock().unwrap().len() == 3 && app.query(settled) == 1 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    deliver_until(&app, "SELECT count(*) = 1 AND min(attempts) = 1 FROM push_outbox").await;
 
     // Delivered, forgotten, and kept for a retry, respectively.
-    assert_eq!(app.query(settled), 1);
     assert_eq!(app.query("SELECT count(*) FROM push_subscriptions"), 2);
     let received = received.lock().unwrap();
+    assert_eq!(received.len(), 3);
     let (headers, body) = &received[0];
     assert_eq!(headers["content-encoding"], "aes128gcm");
     assert!(headers["authorization"].to_str().unwrap().starts_with("vapid t="));

@@ -8,9 +8,9 @@ use serde::Serialize;
 
 use crate::app::App;
 use crate::domain::{
-    Answer, Bet, Match, Odds, Player, Points, Settings, Standing, User, standings,
+    Answer, Bet, Match, Odds, Player, Points, Pool, Settings, Standing, User, standings,
 };
-use crate::store::{answers, matches, users};
+use crate::store::{answers, matches, participations, users};
 
 #[derive(Serialize)]
 pub struct MatchView {
@@ -120,59 +120,49 @@ pub struct UserView {
     username: String,
     admin: bool,
     active: bool,
-    fin: bool,
+    /// Whether they have settled up for the pool; `None` if they do not take part in it.
+    fin: Option<bool>,
     invited_by: Option<String>,
 }
 
 impl UserView {
-    pub fn new(user: User, invited_by: Option<String>) -> Self {
+    pub fn new(user: User, fin: Option<bool>, invited_by: Option<String>) -> Self {
         Self {
             id: user.id,
             username: user.username,
             admin: user.admin,
             active: user.active,
-            fin: user.fin,
+            fin,
             invited_by,
         }
     }
 
-    pub fn load(conn: &Connection, user: User) -> rusqlite::Result<Self> {
+    pub fn load(conn: &Connection, pool: &Pool, user: User) -> rusqlite::Result<Self> {
         let inviter = user.invited_by_id.map(|id| users::find(conn, id)).transpose()?.flatten();
-        Ok(Self::new(user, inviter.map(|inviter| inviter.username)))
+        let participation = participations::find(conn, pool.id, user.id)?;
+        Ok(Self::new(user, participation.map(|p| p.fin), inviter.map(|inviter| inviter.username)))
     }
 }
 
-/// The signed-in user with their standing and the app-level constants the SPA reads
-/// once at sign-in.
+/// The signed-in user with the app-level constants the SPA reads once at sign-in.
 #[derive(Serialize)]
 pub struct CurrentUserView {
     id: i64,
     username: String,
     admin: bool,
-    standing: Option<Rank>,
-    rewarded_positions: u32,
     discord_url: Option<String>,
     settings: Settings,
 }
 
-#[derive(Serialize)]
-struct Rank {
-    rank: usize,
-    points: Points,
-}
-
 impl CurrentUserView {
-    pub fn load(app: &App, conn: &Connection, user: User) -> rusqlite::Result<Self> {
-        let standing = current_standings(conn)?.into_iter().find(|s| s.user.id == user.id);
-        Ok(Self {
+    pub fn new(app: &App, user: User) -> Self {
+        Self {
             id: user.id,
             username: user.username,
             admin: user.admin,
-            standing: standing.map(|s| Rank { rank: s.position, points: s.points }),
-            rewarded_positions: app.config.rewarded_positions,
             discord_url: app.config.discord_url.clone(),
             settings: user.settings,
-        })
+        }
     }
 }
 
@@ -187,19 +177,23 @@ impl Session {
     pub fn start(app: &App, user: User) -> super::ApiResult<Self> {
         Ok(Self {
             token: app.tokens.issue_access(&user, Utc::now())?,
-            user: CurrentUserView::load(app, &app.db.lock(), user)?,
+            user: CurrentUserView::new(app, user),
         })
     }
 }
 
-/// The ranking as of now, best first.
-pub fn current_standings(conn: &Connection) -> rusqlite::Result<Vec<Standing>> {
-    Ok(standings(&users::players(conn)?, &matches::finished(conn)?, &answers::all(conn)?))
+/// The pool's ranking as of now, best first.
+pub fn current_standings(conn: &Connection, pool: &Pool) -> rusqlite::Result<Vec<Standing>> {
+    Ok(standings(
+        &participations::players(conn, pool.id)?,
+        &matches::finished(conn, pool.tournament_id)?,
+        &answers::of_pool(conn, pool.id)?,
+    ))
 }
 
-/// The ranking as of now, listed alphabetically.
-pub fn alphabetical_standings(conn: &Connection) -> rusqlite::Result<Vec<Standing>> {
-    let mut standings = current_standings(conn)?;
+/// The pool's ranking as of now, listed alphabetically.
+pub fn alphabetical_standings(conn: &Connection, pool: &Pool) -> rusqlite::Result<Vec<Standing>> {
+    let mut standings = current_standings(conn, pool)?;
     standings.sort_by_cached_key(|s| crate::domain::collation_key(&s.user.username));
     Ok(standings)
 }

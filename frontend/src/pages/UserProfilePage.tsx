@@ -1,4 +1,4 @@
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useUserProfile } from '@/api/hooks'
 import { ErrorBox, Loading } from '@/components/Status'
 import MatchLine from '@/components/MatchLine'
@@ -24,7 +24,8 @@ export default function UserProfilePage() {
           <i className="fas fa-user text-brand" aria-hidden="true" /> Typy użytkownika {data.user.username}
         </h1>
         <p className="mt-1 text-muted">
-          Liczba trafień: <span className="font-semibold text-ink">{data.user.accuracy}</span>
+          Liczba trafień: <span className="font-semibold text-ink">{data.user.accuracy}</span> ·{' '}
+          <Link to={`/players/${data.user.id}`}>Wszystkie edycje</Link>
         </p>
       </div>
 

@@ -38,13 +38,14 @@ impl Match {
         }
     }
 
-    /// What the bet pays: `None` if it lost or its outcome had no odds.
+    /// What the bet scored: `None` if it lost or its outcome had no odds.
     pub fn payout(&self, bet: Bet) -> Option<Points> {
         self.winning_bets()
             .contains(&bet)
             .then(|| self.odds.get(bet))
             .flatten()
             .map(Points::from_odds)
+            .filter(|&points| points > Points::ZERO)
     }
 
     /// The most a single bet on this match could have scored.
@@ -85,6 +86,13 @@ pub(super) mod tests {
         assert_eq!(game.payout(Bet::Tie), None);
         assert_eq!(game.max_payout(), Points::from_odds(1.5));
         assert_eq!(finished(1, 1, 1).max_payout(), Points::from_odds(3.2));
+    }
+
+    #[test]
+    fn an_outcome_with_zero_odds_scores_nothing() {
+        let mut game = finished(1, 2, 0);
+        game.odds.win_a = Some(0.0);
+        assert_eq!(game.payout(Bet::WinA), None);
     }
 
     #[test]

@@ -12,6 +12,7 @@ mod bets;
 mod invitations;
 mod matches;
 mod me;
+mod pools;
 mod push;
 mod ranking;
 mod users;
@@ -19,7 +20,7 @@ mod users;
 use axum::Router;
 use axum::extract::{MatchedPath, Request};
 use axum::middleware::from_fn;
-use axum::routing::{delete, get, patch, post, put};
+use axum::routing::{get, patch, post, put};
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::{Level, info_span};
 
@@ -49,8 +50,14 @@ fn api() -> Router<AppState> {
         .route("/me", get(me::show))
         .route("/me/settings", patch(me::update_settings))
         .route("/me/settings/stats", get(me::settings_stats))
-        .route("/matches", get(matches::index))
-        .route("/matches/{id}", get(matches::show).put(matches::update).patch(matches::update))
+        .route("/pools", get(pools::index).post(pools::create))
+        .route("/pools/{id}", put(pools::update))
+        .route("/hall-of-fame", get(pools::hall_of_fame))
+        .route("/matches", get(matches::index).post(matches::create))
+        .route(
+            "/matches/{id}",
+            get(matches::show).put(matches::update).patch(matches::update).delete(matches::destroy),
+        )
         .route("/matches/{id}/bet", put(matches::bet))
         .route("/matches/{id}/lock", put(matches::lock))
         .route("/bets", get(bets::index))
@@ -59,13 +66,14 @@ fn api() -> Router<AppState> {
         .route("/ranking/virtual_players/{key}", get(ranking::virtual_player))
         .route("/users", get(users::index).post(users::create))
         .route("/users/{id}", get(users::show).delete(users::destroy))
+        .route("/users/{id}/career", get(pools::career))
         .route("/users/{id}/fin", patch(users::toggle_fin))
         .route("/users/{id}/resend-invitation", post(users::resend_invitation))
         .route("/invitations/{token}", get(invitations::show))
         .route("/invitations/{token}/accept", post(invitations::accept))
         .route(
             "/push/subscriptions",
-            get(push::devices).merge(post(push::subscribe)).merge(delete(push::unsubscribe)),
+            get(push::devices).post(push::subscribe).delete(push::unsubscribe),
         )
         .route("/push/broadcast", post(push::broadcast))
         .route("/push/reminders", post(push::remind))

@@ -3,7 +3,7 @@ import {
   LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid,
   ResponsiveContainer,
 } from 'recharts'
-import { useRankingHistory } from '@/api/hooks'
+import { useRanking, useRankingHistory } from '@/api/hooks'
 import { useAuth } from '@/auth/AuthContext'
 import { useSettings } from '@/lib/settings'
 import { ErrorBox, Loading } from '@/components/Status'
@@ -264,7 +264,7 @@ export default function RankingPointsChart({ enabled }: Props) {
   const favorites = new Set(favoriteUserIds)
   const totalUsers = series.length
   const lastIdx = matches.length - 1
-  const rewarded = me?.rewarded_positions ?? 0
+  const rewarded = useRanking().data?.rewarded_positions ?? 0
 
   const finalRankMap = new Map(series.map(s => [s.user.id, s.positions[lastIdx] ?? totalUsers]))
   const userMap = new Map(series.map(s => [String(s.user.id), s.user.username]))

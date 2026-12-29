@@ -2,7 +2,7 @@ use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Result, Row, ToSql, params};
 
 use super::Timestamp;
-use crate::domain::{Player, Settings, User, collation_key};
+use crate::domain::{Settings, User, collation_key};
 
 impl ToSql for Settings {
     fn to_sql(&self, target: Assign) -> Result<()> {
@@ -24,7 +24,6 @@ fn from_row(row: &Row<'_>) -> Result<User> {
         username: row.get("username")?,
         password_digest: row.get("password_digest")?,
         admin: row.get("admin")?,
-        fin: row.get("fin")?,
         invited_by_id: row.get("invited_by_id")?,
         active: row.get::<_, Option<Timestamp>>("invitation_accepted_at")?.is_some(),
         settings: row.get("settings")?,
@@ -49,16 +48,6 @@ pub fn all(conn: &Connection) -> Result<Vec<User>> {
         .collect::<Result<_>>()?;
     users.sort_by_cached_key(|user| collation_key(&user.username));
     Ok(users)
-}
-
-/// The active users, who take part in the ranking, in alphabetical order.
-pub fn players(conn: &Connection) -> Result<Vec<Player>> {
-    let mut players: Vec<Player> = conn
-        .prepare_cached("SELECT id, username FROM users WHERE invitation_accepted_at IS NOT NULL")?
-        .query_map([], |row| Ok(Player { id: row.get("id")?, username: row.get("username")? }))?
-        .collect::<Result<_>>()?;
-    players.sort_by_cached_key(|player| collation_key(&player.username));
-    Ok(players)
 }
 
 /// Adds a user who still has to accept the invitation.
@@ -86,16 +75,19 @@ pub fn make_admin(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-pub fn set_fin(conn: &Connection, id: i64, fin: bool) -> Result<()> {
-    conn.prepare_cached("UPDATE users SET fin = ?2, updated_at = ?3 WHERE id = ?1")?
-        .execute(params![id, fin, Timestamp::now()])?;
-    Ok(())
-}
-
-pub fn save_settings(conn: &Connection, id: i64, settings: &Settings) -> Result<()> {
+/// Changes the user's settings and returns the result. Expects to run in a transaction.
+pub fn update_settings(
+    conn: &Connection,
+    id: i64,
+    change: impl FnOnce(&mut Settings),
+) -> Result<Settings> {
+    let mut settings: Settings = conn
+        .prepare_cached("SELECT settings FROM users WHERE id = ?")?
+        .query_row([id], |row| row.get(0))?;
+    change(&mut settings);
     conn.prepare_cached("UPDATE users SET settings = ?2, updated_at = ?3 WHERE id = ?1")?
         .execute(params![id, settings, Timestamp::now()])?;
-    Ok(())
+    Ok(settings)
 }
 
 pub fn delete(conn: &Connection, id: i64) -> Result<()> {

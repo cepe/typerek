@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
+import { useRanking } from '@/api/hooks'
 import { pointsDisplay } from '@/lib/format'
+import { poolTitle, useCurrentPool, usePoolScope } from '@/lib/pool'
 
 // Header + top navigation + footer, ported from the Rails application layout and
 // shared/_menu.html.erb.
@@ -9,7 +11,10 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { user, isAdmin, signOut } = useAuth()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
-  const standing = user?.standing
+  const { path } = usePoolScope()
+  const pool = useCurrentPool()
+  const { data: ranking } = useRanking()
+  const standing = ranking?.entries.find((entry) => entry.user.id === user?.id)
 
   const handleSignOut = () => {
     signOut()
@@ -34,7 +39,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <div className="flex w-full items-center justify-between lg:w-auto">
             <Link to="/" className="flex items-center gap-2 text-lg font-bold text-white hover:text-white">
               <i className="fas fa-futbol" aria-hidden="true" />
-              Typerek <span className="font-normal opacity-80">2026</span>
+              Typerek <span className="font-normal opacity-80">{pool && poolTitle(pool)}</span>
             </Link>
             <button
               type="button"
@@ -56,13 +61,18 @@ export default function Layout({ children }: { children: ReactNode }) {
                 </NavLink>
               </li>
               <li>
-                <NavLink to="/matches" className={linkClass}>
+                <NavLink to={path('/matches')} className={linkClass}>
                   <i className="fas fa-futbol" aria-hidden="true" /> Mecze
                 </NavLink>
               </li>
               <li>
-                <NavLink to="/ranking" className={linkClass}>
+                <NavLink to={path('/ranking')} className={linkClass}>
                   <i className="fas fa-trophy" aria-hidden="true" /> Ranking
+                </NavLink>
+              </li>
+              <li>
+                <NavLink to="/tournaments" className={linkClass}>
+                  <i className="fas fa-layer-group" aria-hidden="true" /> Turnieje
                 </NavLink>
               </li>
               {/* Admin tools are icon-only on the desktop row (label + tooltip), so they
@@ -90,9 +100,9 @@ export default function Layout({ children }: { children: ReactNode }) {
                 <div className="font-semibold">
                   <i className="fas fa-user" aria-hidden="true" /> {user?.username}
                 </div>
-                {standing?.rank != null && (
-                  <Link to="/ranking" className="block text-xs text-white/70 hover:text-white">
-                    {standing.rank}. miejsce · {pointsDisplay(standing.points)} pkt
+                {standing && (
+                  <Link to={path('/ranking')} className="block text-xs text-white/70 hover:text-white">
+                    {standing.position}. miejsce · {pointsDisplay(standing.points)} pkt
                   </Link>
                 )}
               </div>
@@ -110,16 +120,16 @@ export default function Layout({ children }: { children: ReactNode }) {
       <main className="container-app flex-1 py-6">{children}</main>
 
       <footer className="border-t border-line/70 py-4 text-center text-xs text-muted">
-        Typerek &middot; Mistrzostwa Świata 2026
+        Typerek &middot; {pool && poolTitle(pool)}
       </footer>
 
       {/* Mobile bottom tab bar: the two most-used views (Mecze, Ranking) under the
           thumb. Hidden on desktop (≥lg), where the top nav already carries them. */}
       <nav className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-raised pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_3px_rgba(0,0,0,0.06)] lg:hidden">
-        <NavLink to="/matches" className={bottomLinkClass}>
+        <NavLink to={path('/matches')} className={bottomLinkClass}>
           <i className="fas fa-futbol text-lg" aria-hidden="true" /> Mecze
         </NavLink>
-        <NavLink to="/ranking" className={bottomLinkClass}>
+        <NavLink to={path('/ranking')} className={bottomLinkClass}>
           <i className="fas fa-trophy text-lg" aria-hidden="true" /> Ranking
         </NavLink>
       </nav>

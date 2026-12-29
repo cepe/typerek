@@ -51,10 +51,7 @@ pub fn standings(players: &[Player], finished: &[Match], answers: &[Answer]) -> 
 
     let mut totals: HashMap<i64, Total> = HashMap::new();
     for answer in answers {
-        let payout = matches
-            .get(&answer.match_id)
-            .and_then(|m| m.payout(answer.bet))
-            .filter(|&points| points > Points::ZERO);
+        let payout = matches.get(&answer.match_id).and_then(|m| m.payout(answer.bet));
         let Some(points) = payout else { continue };
         let total = totals.entry(answer.user_id).or_default();
         total.points += points;

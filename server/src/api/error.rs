@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use thiserror::Error;
 
-use super::validation::ValidationErrors;
+use super::validation::{Field, ValidationErrors};
 use crate::betting::BettingError;
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -47,6 +47,13 @@ struct Details<'a> {
 }
 
 impl ApiError {
+    /// A required field was left out.
+    pub fn blank(field: Field) -> Self {
+        let mut errors = ValidationErrors::default();
+        errors.require_present(field, "");
+        Self::Validation(errors)
+    }
+
     fn status_and_code(&self) -> (StatusCode, &'static str) {
         match self {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),

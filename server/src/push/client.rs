@@ -10,7 +10,7 @@ use web_push_native::p256::PublicKey;
 use web_push_native::{Auth, WebPushBuilder};
 
 use crate::config::Vapid;
-use crate::store::push::Delivery;
+use crate::store::outbox::Delivery;
 
 /// How long the push service keeps trying to reach an offline device.
 const TTL: Duration = Duration::from_hours(12);

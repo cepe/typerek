@@ -30,11 +30,16 @@ impl ValidationErrors {
         }
     }
 
-    /// Requires text that is present and at most 255 characters long.
-    pub fn require_text(&mut self, field: Field, text: &str) {
+    pub fn require_present(&mut self, field: Field, text: &str) {
         if text.trim().is_empty() {
             self.add(field, "nie może być puste");
-        } else if text.chars().count() > 255 {
+        }
+    }
+
+    /// Requires text that is present and at most 255 characters long.
+    pub fn require_text(&mut self, field: Field, text: &str) {
+        self.require_present(field, text);
+        if text.chars().count() > 255 {
             self.add(field, "jest za długie (maksymalnie 255 znaków)");
         }
     }

@@ -1,20 +1,21 @@
 use std::cmp::Reverse;
 
-use axum::Json as Body;
 use axum::extract::{Path, State};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-use super::extract::CurrentUser;
+use super::extract::{CurrentUser, InPool, Json};
 use super::views::ProfileMatch;
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
 use crate::domain::{self, Match, Points, Progress, Standing, Strategy};
-use crate::store::{answers, matches, users};
+use crate::store::{answers, matches, participations};
 
 #[derive(Serialize)]
 pub struct Ranking {
     entries: Vec<Standing>,
+    /// How many top places are "in the money".
+    rewarded_positions: u32,
     /// What a flawless tipster would have scored on the finished matches.
     perfect_score: Points,
     virtual_players: Vec<VirtualPlayer>,
@@ -40,14 +41,21 @@ impl VirtualPlayer {
     }
 }
 
-pub async fn show(State(app): State<AppState>, _: CurrentUser) -> ApiResult<Body<Ranking>> {
+pub async fn show(
+    State(app): State<AppState>,
+    _: CurrentUser,
+    InPool(pool): InPool,
+) -> ApiResult<Json<Ranking>> {
     let conn = app.db.lock();
-    let finished = matches::finished(&conn)?;
+    let finished = matches::finished(&conn, pool.tournament_id)?;
+    let players = participations::players(&conn, pool.id)?;
+    let answers = answers::of_pool(&conn, pool.id)?;
     let mut virtual_players =
         Vec::from(Strategy::ALL.map(|strategy| VirtualPlayer::new(strategy, &finished)));
     virtual_players.sort_by_key(|player| (Reverse(player.points), player.username));
-    Ok(Body(Ranking {
-        entries: domain::standings(&users::players(&conn)?, &finished, &answers::all(&conn)?),
+    Ok(Json(Ranking {
+        entries: domain::standings(&players, &finished, &answers),
+        rewarded_positions: pool.rewarded_positions,
         perfect_score: finished.iter().map(Match::max_payout).sum(),
         virtual_players,
     }))
@@ -84,11 +92,17 @@ impl From<Match> for FinishedMatch {
     }
 }
 
-pub async fn history(State(app): State<AppState>, _: CurrentUser) -> ApiResult<Body<History>> {
+pub async fn history(
+    State(app): State<AppState>,
+    _: CurrentUser,
+    InPool(pool): InPool,
+) -> ApiResult<Json<History>> {
     let conn = app.db.lock();
-    let finished = matches::finished(&conn)?;
-    let series = domain::history(&users::players(&conn)?, &finished, &answers::all(&conn)?);
-    Ok(Body(History { matches: finished.into_iter().map(Into::into).collect(), series }))
+    let finished = matches::finished(&conn, pool.tournament_id)?;
+    let players = participations::players(&conn, pool.id)?;
+    let answers = answers::of_pool(&conn, pool.id)?;
+    let series = domain::history(&players, &finished, &answers);
+    Ok(Json(History { matches: finished.into_iter().map(Into::into).collect(), series }))
 }
 
 #[derive(Serialize)]
@@ -101,11 +115,12 @@ pub struct VirtualPlayerProfile {
 pub async fn virtual_player(
     State(app): State<AppState>,
     _: CurrentUser,
+    InPool(pool): InPool,
     Path(key): Path<String>,
-) -> ApiResult<Body<VirtualPlayerProfile>> {
+) -> ApiResult<Json<VirtualPlayerProfile>> {
     let strategy: Strategy = key.parse().map_err(|_| ApiError::NotFound)?;
-    let matches = matches::all(&app.db.lock())?;
-    Ok(Body(VirtualPlayerProfile {
+    let matches = matches::of_tournament(&app.db.lock(), pool.tournament_id)?;
+    Ok(Json(VirtualPlayerProfile {
         player: VirtualPlayer::new(strategy, &matches),
         started_matches: ProfileMatch::list(matches, Utc::now(), |game| strategy.pick(game)),
     }))

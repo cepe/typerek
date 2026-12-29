@@ -1,4 +1,3 @@
-use axum::Json as Body;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
@@ -18,12 +17,12 @@ pub struct Credentials {
 pub async fn login(
     State(app): State<AppState>,
     Json(credentials): Json<Credentials>,
-) -> ApiResult<Body<Session>> {
+) -> ApiResult<Json<Session>> {
     let user = users::find_by_username(&app.db.lock(), &credentials.username)?;
     let digest = user.as_ref().and_then(|user| user.password_digest.clone());
     let verified = app.passwords.verify(credentials.password, digest).await?;
     let user = user.filter(|_| verified).ok_or(ApiError::InvalidCredentials)?;
-    Ok(Body(Session::start(&app, user)?))
+    Ok(Json(Session::start(&app, user)?))
 }
 
 /// Sessions are stateless: the client simply discards its token.

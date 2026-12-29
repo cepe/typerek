@@ -13,8 +13,9 @@ pub struct Config {
     pub public_dir: PathBuf,
     /// Signs access and invitation tokens.
     pub secret: String,
-    /// How many top places are "in the money" this season.
-    pub rewarded_positions: u32,
+    /// The address users open, for links in invitations; by default it is taken from the
+    /// request headers.
+    pub public_url: Option<String>,
     /// Community invite, revealed only to signed-in users.
     pub discord_url: Option<String>,
     /// Push notifications are disabled without it.
@@ -32,10 +33,10 @@ impl Config {
     pub fn from_env() -> Result<Self> {
         Ok(Self {
             port: parsed("PORT", 8000)?,
-            database_path: parsed("DATABASE_PATH", "typerek.sqlite3".into())?,
+            database_path: database_path()?,
             public_dir: parsed("PUBLIC_DIR", "public".into())?,
             secret: optional("SECRET_KEY_BASE").context("SECRET_KEY_BASE must be set")?,
-            rewarded_positions: parsed("REWARDED_POSITIONS", 5)?,
+            public_url: optional("PUBLIC_URL"),
             discord_url: optional("TYPEREK_DISCORD_URL"),
             vapid: optional("VAPID_PRIVATE_KEY").map(|private_key| Vapid {
                 private_key,
@@ -44,6 +45,11 @@ impl Config {
             }),
         })
     }
+}
+
+/// Commands that only work on the database need no other setting.
+pub fn database_path() -> Result<PathBuf> {
+    parsed("DATABASE_PATH", "typerek.sqlite3".into())
 }
 
 /// The variable's value; blank counts as unset.

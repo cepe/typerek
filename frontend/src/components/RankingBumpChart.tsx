@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine, ResponsiveContainer } from 'recharts'
-import { useRankingHistory } from '@/api/hooks'
+import { useRanking, useRankingHistory } from '@/api/hooks'
 import { useAuth } from '@/auth/AuthContext'
 import { ErrorBox, Loading } from '@/components/Status'
 import { formatDateLong, formattedScore } from '@/lib/format'
@@ -194,7 +194,7 @@ export default function RankingBumpChart({ enabled }: Props) {
   const totalUsers = series.length
   const lastIdx = matches.length - 1
   const finalRankMap = new Map(series.map((s) => [s.user.id, s.positions[lastIdx] ?? totalUsers]))
-  const rewarded = me?.rewarded_positions ?? 0
+  const rewarded = useRanking().data?.rewarded_positions ?? 0
   const chartWidth = Math.max(matches.length * COL_PX, 600)
   const desktopChartHeight = Math.min(
     DESKTOP_CHART_MAX_HEIGHT,

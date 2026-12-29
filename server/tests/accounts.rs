@@ -4,7 +4,7 @@ mod common;
 
 use axum::http::{Method, StatusCode};
 use chrono::{TimeDelta, Utc};
-use common::{PASSWORD, TestApp};
+use common::{Game, PASSWORD, TestApp};
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -15,7 +15,6 @@ async fn signs_in_with_valid_credentials_only() {
     let session = app.login("amy", PASSWORD).await;
     assert_eq!(session.status, StatusCode::OK);
     assert_eq!(session.json["user"]["id"], amy.id);
-    assert_eq!(session.json["user"]["standing"], json!({ "rank": 1, "points": 0.0 }));
     let me = app.request(Method::GET, "/api/v1/me", session.json["token"].as_str(), None).await;
     assert_eq!(me.json["username"], "amy");
 
@@ -81,6 +80,8 @@ async fn an_invitation_can_be_accepted_once() {
     assert_eq!(accepted.status, StatusCode::OK);
     assert_eq!(accepted.json["user"]["username"], "newbie");
     assert_eq!(app.login("newbie", PASSWORD).await.status, StatusCode::OK);
+    let ranking = app.get("/api/v1/ranking", &admin).await.json;
+    assert_eq!(ranking["entries"][1]["user"]["username"], "newbie");
 
     let reused = accept("another-password", "another-password").await;
     assert_eq!(reused.status, StatusCode::NOT_FOUND);
@@ -122,11 +123,40 @@ async fn only_admins_manage_users() {
     let listed = app.get("/api/v1/users", &admin).await;
     let names: Vec<_> = listed.json.as_array().unwrap().iter().map(|u| &u["username"]).collect();
     assert_eq!(names, ["admin", "amy", "bob"]);
-    let toggled = app.send(Method::PATCH, &format!("{user}/fin"), &admin, Value::Null).await;
-    assert_eq!(toggled.json["fin"], true);
+    for fin in [true, false] {
+        let toggled = app.send(Method::PATCH, &format!("{user}/fin"), &admin, Value::Null).await;
+        assert_eq!(toggled.json["fin"], fin);
+    }
     let deleted = app.send(Method::DELETE, &user, &admin, Value::Null).await;
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
     assert_eq!(app.get(&user, &admin).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_user_who_placed_bets_cannot_be_deleted() {
+    let app = TestApp::new();
+    let (admin, amy) = (app.admin(), app.user("amy"));
+    app.answer(app.game(&Game::started()), &amy, "tie");
+    let path = format!("/api/v1/users/{}", amy.id);
+    let refused = app.send(Method::DELETE, path, &admin, Value::Null).await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(app.query("SELECT count(*) FROM answers"), 1);
+}
+
+#[tokio::test]
+async fn a_new_invitation_lets_an_active_user_reset_the_password() {
+    let app = TestApp::new();
+    let (admin, amy) = (app.admin(), app.user("amy"));
+    let path = format!("/api/v1/users/{}/resend-invitation", amy.id);
+    let resent = app.send(Method::POST, path, &admin, Value::Null).await;
+    assert_eq!(resent.status, StatusCode::OK);
+
+    let accept = format!("/api/v1/invitations/{}/accept", resent.json["token"].as_str().unwrap());
+    let body = json!({ "password": "brand-new", "password_confirmation": "brand-new" });
+    let accepted = app.request(Method::POST, accept, None, Some(body)).await;
+    assert_eq!(accepted.status, StatusCode::OK);
+    assert_eq!(app.login("amy", PASSWORD).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(app.login("amy", "brand-new").await.status, StatusCode::OK);
 }
 
 #[tokio::test]

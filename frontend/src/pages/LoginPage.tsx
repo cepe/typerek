@@ -39,10 +39,8 @@ export default function LoginPage() {
         <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-brand text-2xl font-bold text-white">
           T
         </div>
-        <h1 className="text-2xl">
-          Typerek <span className="font-normal text-muted">2026</span>
-        </h1>
-        <p className="mt-1 text-sm text-muted">Typuj wyniki Mistrzostw Świata z przyjaciółmi.</p>
+        <h1 className="text-2xl">Typerek</h1>
+        <p className="mt-1 text-sm text-muted">Typuj wyniki meczów z przyjaciółmi.</p>
       </div>
       <section className="card card-body">
         {error && (

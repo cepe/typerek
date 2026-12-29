@@ -23,6 +23,18 @@ impl Bet {
     pub const ALL: [Self; 6] =
         [Self::WinA, Self::Tie, Self::WinB, Self::WinTieA, Self::WinTieB, Self::NotTie];
 
+    /// The same bet on the match with its teams swapped.
+    #[must_use]
+    pub const fn mirrored(self) -> Self {
+        match self {
+            Self::WinA => Self::WinB,
+            Self::WinB => Self::WinA,
+            Self::WinTieA => Self::WinTieB,
+            Self::WinTieB => Self::WinTieA,
+            Self::Tie | Self::NotTie => self,
+        }
+    }
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::WinA => "win_a",

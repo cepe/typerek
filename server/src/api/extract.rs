@@ -1,16 +1,25 @@
-use axum::extract::{FromRequest, FromRequestParts, Path};
+use axum::extract::{FromRequest, FromRequestParts, Path, Query};
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
 
 use super::ApiError;
 use crate::app::AppState;
-use crate::domain::User;
-use crate::store::users;
+use crate::domain::{Pool, User};
+use crate::store::{pools, users};
 
-/// A JSON body, with failures reported in the API's error format.
+/// A JSON body, in either direction. Invalid requests are reported in the API's error
+/// format.
 #[derive(FromRequest)]
 #[from_request(via(axum::Json), rejection(ApiError))]
 pub struct Json<T>(pub T);
+
+impl<T: Serialize> IntoResponse for Json<T> {
+    fn into_response(self) -> Response {
+        axum::Json(self.0).into_response()
+    }
+}
 
 /// The signed-in user; rejects requests without a valid bearer token.
 pub struct CurrentUser(pub User);
@@ -38,6 +47,29 @@ impl FromRequestParts<AppState> for Admin {
     async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
         let CurrentUser(user) = CurrentUser::from_request_parts(parts, app).await?;
         if user.admin { Ok(Self(user)) } else { Err(ApiError::Forbidden) }
+    }
+}
+
+/// The pool the request is about: the one given as `?pool=ID`, or the newest.
+pub struct InPool(pub Pool);
+
+#[derive(Deserialize)]
+struct PoolQuery {
+    pool: Option<i64>,
+}
+
+impl FromRequestParts<AppState> for InPool {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
+        let Query(query) =
+            Query::<PoolQuery>::try_from_uri(&parts.uri).map_err(|_| ApiError::NotFound)?;
+        let conn = app.db.lock();
+        let pool = match query.pool {
+            Some(id) => pools::find(&conn, id)?,
+            None => pools::newest(&conn)?,
+        };
+        pool.map(Self).ok_or(ApiError::NotFound)
     }
 }
 

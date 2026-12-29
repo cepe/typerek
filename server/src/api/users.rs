@@ -1,34 +1,41 @@
 use std::collections::HashMap;
 
-use axum::Json as Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use super::extract::{Admin, CurrentUser, Id, Json};
+use super::extract::{Admin, CurrentUser, Id, InPool, Json};
 use super::headers::base_url;
 use super::validation::{Field, ValidationErrors};
 use super::views::{ProfileMatch, UserView};
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
-use crate::domain::{Bet, Points, User};
-use crate::store::{answers, matches, users};
+use crate::domain::{Bet, Pool, User};
+use crate::store::{answers, matches, participations, users};
 
 const USERNAME: Field = Field { key: "username", label: "Login" };
 
-pub async fn index(State(app): State<AppState>, _: Admin) -> ApiResult<Body<Vec<UserView>>> {
-    let users = users::all(&app.db.lock())?;
+pub async fn index(
+    State(app): State<AppState>,
+    _: Admin,
+    InPool(pool): InPool,
+) -> ApiResult<Json<Vec<UserView>>> {
+    let conn = app.db.lock();
+    let users = users::all(&conn)?;
+    let fin: HashMap<i64, bool> =
+        participations::of_pool(&conn, pool.id)?.iter().map(|p| (p.user_id, p.fin)).collect();
     let names: HashMap<i64, String> =
         users.iter().map(|user| (user.id, user.username.clone())).collect();
     let views = users
         .into_iter()
         .map(|user| {
             let inviter = user.invited_by_id.and_then(|id| names.get(&id).cloned());
-            UserView::new(user, inviter)
+            let fin = fin.get(&user.id).copied();
+            UserView::new(user, fin, inviter)
         })
         .collect();
-    Ok(Body(views))
+    Ok(Json(views))
 }
 
 /// An invited user and the link that lets them set a password.
@@ -39,11 +46,16 @@ pub struct Invitation {
     url: String,
 }
 
-fn invitation(app: &AppState, user: User, headers: &HeaderMap) -> ApiResult<Invitation> {
+fn invitation(
+    app: &AppState,
+    pool: &Pool,
+    user: User,
+    headers: &HeaderMap,
+) -> ApiResult<Invitation> {
     let token = app.tokens.issue_invitation(&user, Utc::now())?;
     Ok(Invitation {
-        url: format!("{}/invitations/{token}", base_url(headers)),
-        user: UserView::load(&app.db.lock(), user)?,
+        url: format!("{}/invitations/{token}", base_url(&app.config, headers)),
+        user: UserView::load(&app.db.lock(), pool, user)?,
         token,
     })
 }
@@ -57,9 +69,10 @@ pub struct NewUser {
 pub async fn create(
     State(app): State<AppState>,
     Admin(admin): Admin,
+    InPool(pool): InPool,
     headers: HeaderMap,
     Json(new): Json<NewUser>,
-) -> ApiResult<(StatusCode, Body<Invitation>)> {
+) -> ApiResult<(StatusCode, Json<Invitation>)> {
     let mut errors = ValidationErrors::default();
     errors.require_text(USERNAME, &new.username);
     let user = {
@@ -70,18 +83,19 @@ pub async fn create(
         errors.into_result()?;
         users::invite(&conn, &new.username, Some(admin.id))?
     };
-    Ok((StatusCode::CREATED, Body(invitation(&app, user, &headers)?)))
+    Ok((StatusCode::CREATED, Json(invitation(&app, &pool, user, &headers)?)))
 }
 
 /// Also serves as a password reset for users who are already active.
 pub async fn resend_invitation(
     State(app): State<AppState>,
     _: Admin,
+    InPool(pool): InPool,
     Id(id): Id,
     headers: HeaderMap,
-) -> ApiResult<Body<Invitation>> {
+) -> ApiResult<Json<Invitation>> {
     let user = users::find(&app.db.lock(), id)?.ok_or(ApiError::NotFound)?;
-    Ok(Body(invitation(&app, user, &headers)?))
+    Ok(Json(invitation(&app, &pool, user, &headers)?))
 }
 
 #[derive(Serialize)]
@@ -97,45 +111,53 @@ struct ProfileOwner {
     accuracy: usize,
 }
 
-/// A participant's bets on the matches that have already started.
+/// A user's bets in the pool on the matches that have already started.
 pub async fn show(
     State(app): State<AppState>,
     _: CurrentUser,
+    InPool(pool): InPool,
     Id(id): Id,
-) -> ApiResult<Body<Profile>> {
+) -> ApiResult<Json<Profile>> {
     let conn = app.db.lock();
     let user = users::find(&conn, id)?.ok_or(ApiError::NotFound)?;
-    let matches = matches::all(&conn)?;
+    let username = participations::find(&conn, pool.id, id)?.map_or(user.username, |p| p.username);
+    let matches = matches::of_tournament(&conn, pool.tournament_id)?;
     let bets: HashMap<i64, Bet> =
-        answers::of_user(&conn, id)?.into_iter().map(|a| (a.match_id, a.bet)).collect();
-    let accuracy = matches
-        .iter()
-        .filter_map(|game| game.payout(*bets.get(&game.id)?))
-        .filter(|&points| points > Points::ZERO)
-        .count();
-    Ok(Body(Profile {
-        user: ProfileOwner { id: user.id, username: user.username, accuracy },
+        answers::of_user(&conn, pool.id, id)?.into_iter().map(|a| (a.match_id, a.bet)).collect();
+    let accuracy = matches.iter().filter_map(|game| game.payout(*bets.get(&game.id)?)).count();
+    Ok(Json(Profile {
+        user: ProfileOwner { id: user.id, username, accuracy },
         started_matches: ProfileMatch::list(matches, Utc::now(), |game| {
             bets.get(&game.id).copied()
         }),
     }))
 }
 
+/// Deletes a user who never placed a bet; the others belong to the history.
 pub async fn destroy(State(app): State<AppState>, _: Admin, Id(id): Id) -> ApiResult<StatusCode> {
     let conn = app.db.lock();
     users::find(&conn, id)?.ok_or(ApiError::NotFound)?;
+    if answers::any_of_user(&conn, id)? {
+        return Err(ApiError::Unprocessable("Nie można usunąć gracza, który ma typy.".to_owned()));
+    }
     users::delete(&conn, id)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Marks the user as settled up for the pool or not, adding them to it if needed.
 pub async fn toggle_fin(
     State(app): State<AppState>,
     _: Admin,
+    InPool(pool): InPool,
     Id(id): Id,
-) -> ApiResult<Body<UserView>> {
-    let conn = app.db.lock();
-    let mut user = users::find(&conn, id)?.ok_or(ApiError::NotFound)?;
-    user.fin = !user.fin;
-    users::set_fin(&conn, id, user.fin)?;
-    Ok(Body(UserView::load(&conn, user)?))
+) -> ApiResult<Json<UserView>> {
+    let mut conn = app.db.lock();
+    let tx = conn.transaction()?;
+    let user = users::find(&tx, id)?.ok_or(ApiError::NotFound)?;
+    let fin = participations::find(&tx, pool.id, id)?.is_some_and(|p| p.fin);
+    participations::join(&tx, pool.id, id)?;
+    participations::set_fin(&tx, pool.id, id, !fin)?;
+    let view = UserView::load(&tx, &pool, user)?;
+    tx.commit()?;
+    Ok(Json(view))
 }

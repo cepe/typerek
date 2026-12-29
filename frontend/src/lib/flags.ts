@@ -3,7 +3,7 @@
 // CSS classes (`fi fi-<code>`); every code below ships with the flag-icons package,
 // so unmapped teams render no flag but no team is ever missing its asset.
 export const TEAM_FLAGS: Record<string, string> = {
-  // --- Current 2026 field (the teams in db/seeds.rb) ---
+  // --- World Cup 2026 field ---
   Meksyk: 'mx', RPA: 'za', 'Korea Płd.': 'kr', Czechy: 'cz',
   Kanada: 'ca', 'Bośnia i Hercegowina': 'ba', USA: 'us', Paragwaj: 'py',
   Katar: 'qa', Szwajcaria: 'ch', Brazylia: 'br', Maroko: 'ma',
@@ -19,7 +19,7 @@ export const TEAM_FLAGS: Record<string, string> = {
   Kolumbia: 'co',
 
   // --- Future-proofing: teams not in the current schedule but ready if it changes
-  //     (e.g. a different tournament, or knockout '?' slots resolved by hand). ---
+  //     (other tournaments, past and future). ---
   // UEFA
   Polska: 'pl', Włochy: 'it', Walia: 'gb-wls', 'Irlandia Północna': 'gb-nir',
   Irlandia: 'ie', Serbia: 'rs', Dania: 'dk', Ukraina: 'ua', Węgry: 'hu',
@@ -46,6 +46,8 @@ export const TEAM_FLAGS: Record<string, string> = {
   Malezja: 'my', Filipiny: 'ph',
   // OFC
   'Nowa Kaledonia': 'nc', Fidżi: 'fj', 'Wyspy Salomona': 'sb',
+  // Spellings used in past editions
+  WKS: 'ci', 'Macedonia Płn.': 'mk', 'Korea Południowa': 'kr',
 }
 
 export function flagCode(team: string): string | undefined {

@@ -1,15 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import api, { ApiClientError } from './client'
+import { usePoolScope } from '@/lib/pool'
 import type {
   Answer,
   BetType,
+  Career,
   CurrentUser,
+  HallOfFameEntry,
   InvitationCreated,
   InvitationInfo,
   Match,
   MatchDetail,
   MatchList,
+  Pool,
   Ranking,
   RankingHistory,
   User,
@@ -23,52 +27,69 @@ export const queryKeys = {
   match: (id: number | string) => ['matches', String(id)] as const,
   ranking: ['ranking'] as const,
   rankingHistory: ['ranking', 'history'] as const,
+  virtualPlayer: (key: string) => ['ranking', 'virtual', key] as const,
+  pools: ['pools'] as const,
+  hallOfFame: ['hall-of-fame'] as const,
+  careers: ['career'] as const,
+  career: (id: number | string) => ['career', String(id)] as const,
   users: ['users'] as const,
   user: (id: number | string) => ['users', String(id)] as const,
   invitation: (token: string) => ['invitations', token] as const,
 }
 
-// Apply a per-viewer patch (my_answer / my_locked) to a single match across the
-// list and detail caches without refetching. Loading all matches is ~300ms on
-// prod, and a bet or a lock only ever touches the one match it targets — so we
-// edit that match in place instead of invalidating the whole list.
-function patchMatch(qc: QueryClient, matchId: number, fields: Partial<Match>) {
-  qc.setQueryData<MatchList>(queryKeys.matches, (list) =>
-    list && {
-      not_finished: list.not_finished.map((m) => (m.id === matchId ? { ...m, ...fields } : m)),
-      finished: list.finished.map((m) => (m.id === matchId ? { ...m, ...fields } : m)),
-    },
-  )
-  qc.setQueryData<MatchDetail>(queryKeys.match(matchId), (m) => m && { ...m, ...fields })
+// ── Queries ───────────────────────────────────────────────────────────────────
+// Reads a resource of the pool in scope (see lib/pool).
+function usePoolQuery<T>(queryKey: readonly unknown[], path: string, enabled = true) {
+  const pool = usePoolScope()
+  return useQuery({
+    queryKey: pool.key(queryKey),
+    queryFn: () => api.get<T>(pool.api(path)),
+    enabled,
+  })
 }
 
-// ── Queries ───────────────────────────────────────────────────────────────────
 export function useMatches() {
-  return useQuery({
-    queryKey: queryKeys.matches,
-    queryFn: () => api.get<MatchList>('/matches'),
-  })
+  return usePoolQuery<MatchList>(queryKeys.matches, '/matches')
 }
 
 export function useMatch(id: number | string) {
-  return useQuery({
-    queryKey: queryKeys.match(id),
-    queryFn: () => api.get<MatchDetail>(`/matches/${id}`),
-  })
+  return usePoolQuery<MatchDetail>(queryKeys.match(id), `/matches/${id}`)
 }
 
 export function useRanking() {
-  return useQuery({
-    queryKey: queryKeys.ranking,
-    queryFn: () => api.get<Ranking>('/ranking'),
-  })
+  return usePoolQuery<Ranking>(queryKeys.ranking, '/ranking')
 }
 
 export function useRankingHistory(enabled: boolean) {
+  return usePoolQuery<RankingHistory>(queryKeys.rankingHistory, '/ranking/history', enabled)
+}
+
+export function useUserProfile(id: number | string) {
+  return usePoolQuery<UserProfile>(queryKeys.user(id), `/users/${id}`)
+}
+
+export function useVirtualPlayer(key: string) {
+  return usePoolQuery<VirtualPlayerProfile>(queryKeys.virtualPlayer(key), `/ranking/virtual_players/${key}`)
+}
+
+export function usePools() {
   return useQuery({
-    queryKey: queryKeys.rankingHistory,
-    queryFn: () => api.get<RankingHistory>('/ranking/history'),
-    enabled,
+    queryKey: queryKeys.pools,
+    queryFn: () => api.get<Pool[]>('/pools'),
+  })
+}
+
+export function useHallOfFame() {
+  return useQuery({
+    queryKey: queryKeys.hallOfFame,
+    queryFn: () => api.get<HallOfFameEntry[]>('/hall-of-fame'),
+  })
+}
+
+export function useCareer(id: number | string) {
+  return useQuery({
+    queryKey: queryKeys.career(id),
+    queryFn: () => api.get<Career>(`/users/${id}/career`),
   })
 }
 
@@ -76,20 +97,6 @@ export function useUsers() {
   return useQuery({
     queryKey: queryKeys.users,
     queryFn: () => api.get<User[]>('/users'),
-  })
-}
-
-export function useUserProfile(id: number | string) {
-  return useQuery({
-    queryKey: queryKeys.user(id),
-    queryFn: () => api.get<UserProfile>(`/users/${id}`),
-  })
-}
-
-export function useVirtualPlayer(key: string) {
-  return useQuery({
-    queryKey: ['ranking', 'virtual', key],
-    queryFn: () => api.get<VirtualPlayerProfile>(`/ranking/virtual_players/${key}`),
   })
 }
 
@@ -102,85 +109,114 @@ export function useInvitation(token: string) {
 }
 
 // ── Mutations ───────────────────────────────────────────────────────────────────
-export function usePlaceBet() {
+// Applies a change of the viewer's own bet to the cached list and match right away. It
+// only ever touches the one match it targets, so on success there is nothing to refetch.
+// On failure the change is rolled back; a 422 means the cached view is stale (typically
+// the match has since started), so it is refetched too.
+function useOwnBetMutation<V extends { matchId: number }>(
+  request: (variables: V, url: (path: string) => string) => Promise<Answer>,
+  patch: (variables: V) => Partial<Match>,
+) {
   const qc = useQueryClient()
+  const pool = usePoolScope()
+  const listKey = pool.key(queryKeys.matches)
+  const matchKey = (id: number) => pool.key(queryKeys.match(id))
   return useMutation({
-    mutationFn: ({ matchId, result }: { matchId: number; result: BetType }) =>
-      api.put<Answer>(`/matches/${matchId}/bet`, { result }),
-    // A bet only ever changes the match's my_answer, so we patch it into the
-    // cache straight away. The picked pill highlights on click instead of after a
-    // full /matches refetch, and there is nothing else to reconcile — so unlike
-    // the other mutations this one deliberately never invalidates on success.
-    onMutate: async ({ matchId, result }) => {
+    mutationFn: (variables: V) => request(variables, pool.api),
+    onMutate: async (variables: V) => {
+      const { matchId } = variables
       await Promise.all([
-        qc.cancelQueries({ queryKey: queryKeys.matches }),
-        qc.cancelQueries({ queryKey: queryKeys.match(matchId) }),
+        qc.cancelQueries({ queryKey: listKey }),
+        qc.cancelQueries({ queryKey: matchKey(matchId) }),
       ])
       const previous = {
-        matches: qc.getQueryData<MatchList>(queryKeys.matches),
-        match: qc.getQueryData<MatchDetail>(queryKeys.match(matchId)),
+        matches: qc.getQueryData<MatchList>(listKey),
+        match: qc.getQueryData<MatchDetail>(matchKey(matchId)),
       }
-      patchMatch(qc, matchId, { my_answer: result })
+      const fields = patch(variables)
+      const patched = (match: Match) => (match.id === matchId ? { ...match, ...fields } : match)
+      qc.setQueryData<MatchList>(
+        listKey,
+        (list) => list && { not_finished: list.not_finished.map(patched), finished: list.finished.map(patched) },
+      )
+      qc.setQueryData<MatchDetail>(matchKey(matchId), (match) => match && { ...match, ...fields })
       return previous
     },
-    // Roll back the optimistic pick on failure. A 422 means our cached view is
-    // stale — typically the match has since started, so the server rejected the
-    // bet; refetch to lock the now-started match instead of leaving the pills
-    // clickable.
-    onError: (error, variables, previous) => {
-      qc.setQueryData(queryKeys.matches, previous?.matches)
-      qc.setQueryData(queryKeys.match(variables.matchId), previous?.match)
+    onError: (error, { matchId }, previous) => {
+      qc.setQueryData(listKey, previous?.matches)
+      qc.setQueryData(matchKey(matchId), previous?.match)
       if (error instanceof ApiClientError && error.status === 422) {
-        qc.invalidateQueries({ queryKey: queryKeys.matches })
-        qc.invalidateQueries({ queryKey: queryKeys.match(variables.matchId) })
+        qc.invalidateQueries({ queryKey: listKey })
+        qc.invalidateQueries({ queryKey: matchKey(matchId) })
       }
     },
   })
+}
+
+export function usePlaceBet() {
+  return useOwnBetMutation(
+    ({ matchId, result }: { matchId: number; result: BetType }, url) =>
+      api.put<Answer>(url(`/matches/${matchId}/bet`), { result }),
+    ({ result }) => ({ my_answer: result }),
+  )
 }
 
 // Locks or unlocks the viewer's bet on a match so it can't be changed by accident.
 export function useToggleLock() {
+  return useOwnBetMutation(
+    ({ matchId, locked }: { matchId: number; locked: boolean }, url) =>
+      api.put<Answer>(url(`/matches/${matchId}/lock`), { locked }),
+    ({ locked }) => ({ my_locked: locked }),
+  )
+}
+
+// A new, changed or deleted match affects the match list, the ranking and the summaries.
+function useMatchMutation<T, V>(mutationFn: (variables: V, url: (path: string) => string) => Promise<T>) {
   const qc = useQueryClient()
+  const pool = usePoolScope()
   return useMutation({
-    mutationFn: ({ matchId, locked }: { matchId: number; locked: boolean }) =>
-      api.put<Answer>(`/matches/${matchId}/lock`, { locked }),
-    // Toggling the lock only flips this match's my_locked, so patch it in place —
-    // the padlock reacts instantly and we skip the ~300ms full /matches refetch.
-    onMutate: async ({ matchId, locked }) => {
-      await Promise.all([
-        qc.cancelQueries({ queryKey: queryKeys.matches }),
-        qc.cancelQueries({ queryKey: queryKeys.match(matchId) }),
-      ])
-      const previous = {
-        matches: qc.getQueryData<MatchList>(queryKeys.matches),
-        match: qc.getQueryData<MatchDetail>(queryKeys.match(matchId)),
-      }
-      patchMatch(qc, matchId, { my_locked: locked })
-      return previous
-    },
-    // Roll back on failure. A 422 means the cached view is stale (e.g. the match
-    // has since started), so refetch to pick up the real state.
-    onError: (error, variables, previous) => {
-      qc.setQueryData(queryKeys.matches, previous?.matches)
-      qc.setQueryData(queryKeys.match(variables.matchId), previous?.match)
-      if (error instanceof ApiClientError && error.status === 422) {
-        qc.invalidateQueries({ queryKey: queryKeys.matches })
-        qc.invalidateQueries({ queryKey: queryKeys.match(variables.matchId) })
+    mutationFn: (variables: V) => mutationFn(variables, pool.api),
+    // Not awaited, so that callers can leave the page of a deleted match at once.
+    onSuccess: () => {
+      for (const queryKey of [
+        queryKeys.matches,
+        queryKeys.ranking,
+        queryKeys.pools,
+        queryKeys.hallOfFame,
+        queryKeys.careers,
+      ]) {
+        qc.invalidateQueries({ queryKey })
       }
     },
   })
 }
 
+export function useCreateMatch() {
+  return useMatchMutation((attributes: Record<string, unknown>, url) =>
+    api.post<MatchDetail>(url('/matches'), attributes),
+  )
+}
+
 export function useUpdateMatch(id: number) {
+  return useMatchMutation((attributes: Record<string, unknown>, url) =>
+    api.put<MatchDetail>(url(`/matches/${id}`), attributes),
+  )
+}
+
+export function useDeleteMatch() {
+  return useMatchMutation((id: number, url) => api.delete(url(`/matches/${id}`)))
+}
+
+export type PoolAttributes = Pick<Pool, 'tournament' | 'name' | 'rewarded_positions'>
+
+// Adds a pool, or changes the one with the given id. A new one becomes the default, so
+// everything cached may be about another pool now.
+export function useSavePool(id?: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (attributes: Record<string, unknown>) => api.put<MatchDetail>(`/matches/${id}`, attributes),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.matches })
-      qc.invalidateQueries({ queryKey: queryKeys.match(id) })
-      qc.invalidateQueries({ queryKey: queryKeys.ranking })
-      qc.invalidateQueries({ queryKey: queryKeys.rankingHistory })
-    },
+    mutationFn: (attributes: PoolAttributes) =>
+      id === undefined ? api.post<Pool>('/pools', attributes) : api.put<Pool>(`/pools/${id}`, attributes),
+    onSuccess: () => qc.invalidateQueries(),
   })
 }
 

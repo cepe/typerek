@@ -54,14 +54,54 @@ export interface PushDevice {
   created_at: string
 }
 
+// A pool is a group of players competing in one tournament. The name is null when the
+// tournament has just one.
+export interface PoolRef {
+  id: number
+  tournament: string
+  name: string | null
+}
+
+export interface Pool extends PoolRef {
+  rewarded_positions: number
+  players: number
+  matches: number
+  finished_matches: number
+  // Everyone in the top three; empty until a match has finished.
+  podium: RankingEntry[]
+}
+
+// A player's result in one pool (GET /users/:id/career).
+export interface CareerSeason {
+  pool: PoolRef
+  // The name they played under at the time.
+  username: string
+  position: number
+  players: number
+  points: number
+  accuracy: number
+}
+
+export interface Career {
+  user: { id: number; username: string }
+  // Newest first.
+  seasons: CareerSeason[]
+}
+
+// Totals over all completed pools (GET /hall-of-fame).
+export interface HallOfFameEntry {
+  user: { id: number; username: string }
+  editions: number
+  wins: number
+  podiums: number
+  points: number
+  accuracy: number
+}
+
 export interface CurrentUser {
   id: number
   username: string
   admin: boolean
-  standing: Standing | null
-  // How many top places are rewarded this season — the "prize zone" the ranking
-  // and the bump chart highlight. An app-level constant, same for everyone.
-  rewarded_positions: number
   // Community Discord invite, served only to signed-in users; null when unset.
   discord_url: string | null
   settings: UserSettings
@@ -72,7 +112,8 @@ export interface User {
   username: string
   admin: boolean
   active: boolean
-  fin: boolean
+  // Whether they have settled up; null if they don't take part in the tournament.
+  fin: boolean | null
   invited_by: string | null
 }
 
@@ -137,6 +178,9 @@ export interface VirtualPlayer {
 
 export interface Ranking {
   entries: RankingEntry[]
+  // How many top places are rewarded — the "prize zone" the ranking and the charts
+  // highlight.
+  rewarded_positions: number
   // The season's point ceiling — what a flawless tipster could have scored on the
   // finished matches. 0 until at least one match has finished. Used to show each
   // player's points as a share of the maximum obtainable.

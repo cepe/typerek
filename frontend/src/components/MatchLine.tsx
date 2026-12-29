@@ -1,5 +1,5 @@
-import { Link } from 'react-router-dom'
 import { useEffect, useMemo, useState } from 'react'
+import PoolLink from '@/components/PoolLink'
 import Flag from './Flag'
 import { formatTime, formattedScore } from '@/lib/format'
 import { useLocalStarted } from '@/lib/useLocalStarted'
@@ -48,7 +48,7 @@ export default function MatchLine({ match, started }: { match: Match; started?: 
   const localStarted = started ?? internal
   const live = localStarted && !match.finished
   return (
-    <Link to={`/matches/${match.id}`} className="group flex items-center gap-2 sm:flex-1 sm:gap-3">
+    <PoolLink to={`/matches/${match.id}`} className="group flex items-center gap-2 sm:flex-1 sm:gap-3">
       <span className="flex w-14 shrink-0 flex-col gap-0.5">
         <span className="text-sm font-semibold tabular-nums text-muted">{formatTime(match.start)}</span>
         {live && (
@@ -72,6 +72,6 @@ export default function MatchLine({ match, started }: { match: Match; started?: 
           {match.team_b}
         </span>
       </span>
-    </Link>
+    </PoolLink>
   )
 }
