@@ -20,8 +20,8 @@ use axum::Router;
 use axum::extract::{MatchedPath, Request};
 use axum::middleware::from_fn;
 use axum::routing::{delete, get, patch, post, put};
-use tower_http::trace::TraceLayer;
-use tracing::info_span;
+use tower_http::trace::{DefaultOnResponse, TraceLayer};
+use tracing::{Level, info_span};
 
 pub use error::{ApiError, ApiResult};
 
@@ -33,7 +33,12 @@ pub fn router(app: AppState) -> Router {
         .nest("/api/v1", api())
         .fallback_service(spa::service(&app.config.public_dir))
         .layer(from_fn(headers::set))
-        .layer(TraceLayer::new_for_http().make_span_with(request_span))
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(request_span)
+                .on_response(DefaultOnResponse::new().level(Level::INFO))
+                .on_eos(()),
+        )
         .with_state(app)
 }
 

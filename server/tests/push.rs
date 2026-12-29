@@ -1,0 +1,196 @@
+//! Push subscriptions, reminders and delivery to a stand-in push service.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, Method, StatusCode};
+use axum::routing::post;
+use base64::Engine;
+use base64::prelude::BASE64_URL_SAFE_NO_PAD;
+use chrono::{TimeDelta, Utc};
+use common::{Game, TestApp};
+use serde_json::{Value, json};
+use typerek::config::Vapid;
+use typerek::domain::User;
+use typerek::push;
+use web_push_native::p256::SecretKey;
+use web_push_native::p256::elliptic_curve::{Generate, sec1::ToSec1Point};
+
+const QUEUED: &str = "SELECT count(*) FROM push_outbox";
+const REMINDED: &str = "SELECT count(*) FROM match_reminders";
+const AUTH: [u8; 16] = [7; 16];
+
+async fn subscribe(app: &TestApp, user: &User, endpoint: &str, key: &SecretKey) {
+    let public_key = key.public_key().as_affine().to_sec1_point(false);
+    let body = json!({
+        "subscription": {
+            "endpoint": endpoint,
+            "keys": {
+                "p256dh": BASE64_URL_SAFE_NO_PAD.encode(public_key.as_bytes()),
+                "auth": BASE64_URL_SAFE_NO_PAD.encode(AUTH),
+            },
+        },
+        "user_agent": "test",
+    });
+    let response = app.send(Method::POST, "/api/v1/push/subscriptions", user, body).await;
+    assert_eq!(response.status, StatusCode::NO_CONTENT);
+}
+
+async fn subscriber(app: &TestApp, name: &str) -> User {
+    let user = app.user(name);
+    let endpoint = format!("https://push.example.com/{name}");
+    subscribe(app, &user, &endpoint, &SecretKey::generate()).await;
+    app.reload(user.id)
+}
+
+fn remind(app: &TestApp) {
+    push::remind(&mut app.state.db.lock(), Utc::now()).unwrap();
+}
+
+#[tokio::test]
+async fn an_account_has_push_enabled_while_any_device_is_subscribed() {
+    let app = TestApp::new();
+    let amy = app.user("amy");
+    let key = SecretKey::generate();
+    for endpoint in ["https://push.example.com/1", "https://push.example.com/2"] {
+        subscribe(&app, &amy, endpoint, &key).await;
+    }
+    let devices = app.get("/api/v1/push/subscriptions", &amy).await.json;
+    assert_eq!(devices[0]["endpoint"], "https://push.example.com/2");
+    assert_eq!(devices.as_array().unwrap().len(), 2);
+
+    for (endpoint, enabled) in
+        [("https://push.example.com/1", true), ("https://push.example.com/2", false)]
+    {
+        assert!(app.reload(amy.id).settings.push_enabled);
+        let body = json!({ "endpoint": endpoint });
+        app.send(Method::DELETE, "/api/v1/push/subscriptions", &amy, body).await;
+        assert_eq!(app.reload(amy.id).settings.push_enabled, enabled);
+    }
+}
+
+#[tokio::test]
+async fn a_device_moves_to_whoever_subscribed_last() {
+    let app = TestApp::new();
+    let (amy, bob) = (app.user("amy"), app.user("bob"));
+    for user in [&amy, &bob] {
+        subscribe(&app, user, "https://push.example.com/1", &SecretKey::generate()).await;
+    }
+    assert_eq!(app.query("SELECT user_id FROM push_subscriptions"), bob.id);
+}
+
+#[tokio::test]
+async fn announces_a_result_once() {
+    let app = TestApp::new();
+    let admin = app.admin();
+    subscriber(&app, "amy").await;
+    let bob = subscriber(&app, "bob").await;
+    app.configure(&bob, |settings| settings.push_results = false);
+
+    let path = format!("/api/v1/matches/{}", app.game(&Game::started()));
+    for result_a in [2, 3] {
+        let body = json!({ "result_a": result_a, "result_b": 1 });
+        app.send(Method::PUT, &path, &admin, body).await;
+        assert_eq!(app.query(QUEUED), 1);
+    }
+}
+
+#[tokio::test]
+async fn only_admins_broadcast() {
+    let app = TestApp::new();
+    let (admin, amy) = (app.admin(), subscriber(&app, "amy").await);
+    let send = |user, title| {
+        let body = json!({ "title": title, "body": "Treść" });
+        app.send(Method::POST, "/api/v1/push/broadcast", user, body)
+    };
+    assert_eq!(send(&amy, "Cześć").await.status, StatusCode::FORBIDDEN);
+    assert_eq!(send(&admin, " ").await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(app.query(QUEUED), 0);
+    assert_eq!(send(&admin, "Cześć").await.status, StatusCode::ACCEPTED);
+    assert_eq!(app.query(QUEUED), 1);
+}
+
+#[tokio::test]
+async fn reminds_once_per_window_about_matches_without_a_bet() {
+    let app = TestApp::new();
+    let (_amy, bob) = (subscriber(&app, "amy").await, subscriber(&app, "bob").await);
+    let quiet = subscriber(&app, "quiet").await;
+    app.configure(&quiet, |settings| settings.push_reminders = false);
+    app.user("no devices");
+    app.game(&Game::started());
+    app.game(&Game::upcoming());
+    let game = app.game(&Game::starting_in(TimeDelta::hours(23)));
+    app.answer(game, &bob, "tie");
+
+    for _ in 0..2 {
+        remind(&app);
+        assert_eq!((app.query(QUEUED), app.query(REMINDED)), (1, 1));
+    }
+
+    let start = typerek::store::Timestamp(Utc::now() + TimeDelta::minutes(50));
+    let sql = "UPDATE matches SET start = ?1 WHERE id = ?2";
+    app.state.db.lock().execute(sql, rusqlite::params![start, game]).unwrap();
+    remind(&app);
+    // The skipped 6h window is recorded too, so only the closest one is announced.
+    assert_eq!((app.query(QUEUED), app.query(REMINDED)), (2, 3));
+}
+
+type Received = Arc<Mutex<Vec<(HeaderMap, Bytes)>>>;
+
+/// Accepts messages like a push service would: `/201` delivers, `/410` has expired.
+async fn push_service() -> (String, Received) {
+    async fn receive(
+        Path(status): Path<u16>,
+        State(received): State<Received>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> StatusCode {
+        received.lock().unwrap().push((headers, body));
+        StatusCode::from_u16(status).unwrap()
+    }
+    let received = Received::default();
+    let router = Router::new().route("/{status}", post(receive)).with_state(received.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    (address, received)
+}
+
+#[tokio::test]
+async fn delivers_encrypted_messages_and_forgets_expired_devices() {
+    let (_, private_key) = push::generate_keys();
+    let app = TestApp::with_vapid(Some(Vapid { private_key, subject: "mailto:a@b.c".into() }));
+    let (admin, amy) = (app.admin(), app.user("amy"));
+    let (service, received) = push_service().await;
+    let key = SecretKey::generate();
+    for status in [201, 410, 500] {
+        subscribe(&app, &amy, &format!("{service}/{status}"), &key).await;
+    }
+
+    tokio::spawn(push::run_worker(app.state.clone()));
+    let body = json!({ "title": "Cześć", "body": "Test" });
+    app.send(Method::POST, "/api/v1/push/broadcast", &admin, body).await;
+    let settled = "SELECT count(*) = 1 AND min(attempts) = 1 FROM push_outbox";
+    for _ in 0..200 {
+        if received.lock().unwrap().len() == 3 && app.query(settled) == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    // Delivered, forgotten, and kept for a retry, respectively.
+    assert_eq!(app.query(settled), 1);
+    assert_eq!(app.query("SELECT count(*) FROM push_subscriptions"), 2);
+    let received = received.lock().unwrap();
+    let (headers, body) = &received[0];
+    assert_eq!(headers["content-encoding"], "aes128gcm");
+    assert!(headers["authorization"].to_str().unwrap().starts_with("vapid t="));
+    let message = web_push_native::decrypt(body.to_vec(), &key, &AUTH).unwrap();
+    let message: Value = serde_json::from_slice(&message).unwrap();
+    assert_eq!(message, json!({ "title": "Cześć", "body": "Test", "url": "/" }));
+}

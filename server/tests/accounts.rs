@@ -1,0 +1,174 @@
+//! Signing in, invitations, user management and preferences.
+
+mod common;
+
+use axum::http::{Method, StatusCode};
+use chrono::{TimeDelta, Utc};
+use common::{PASSWORD, TestApp};
+use serde_json::{Value, json};
+
+#[tokio::test]
+async fn signs_in_with_valid_credentials_only() {
+    let app = TestApp::new();
+    let amy = app.user("amy");
+
+    let session = app.login("amy", PASSWORD).await;
+    assert_eq!(session.status, StatusCode::OK);
+    assert_eq!(session.json["user"]["id"], amy.id);
+    assert_eq!(session.json["user"]["standing"], json!({ "rank": 1, "points": 0.0 }));
+    let me = app.request(Method::GET, "/api/v1/me", session.json["token"].as_str(), None).await;
+    assert_eq!(me.json["username"], "amy");
+
+    for (username, password) in [("amy", "wrong"), ("ghost", PASSWORD)] {
+        let refused = app.login(username, password).await;
+        assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(refused.error(), "invalid_credentials");
+    }
+}
+
+#[tokio::test]
+async fn a_user_who_has_not_accepted_the_invitation_cannot_sign_in() {
+    let app = TestApp::new();
+    let admin = app.admin();
+    app.send(Method::POST, "/api/v1/users", &admin, json!({ "username": "newbie" })).await;
+    assert_eq!(app.login("newbie", "").await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn rejects_missing_invalid_expired_and_orphaned_tokens() {
+    let app = TestApp::new();
+    let amy = app.user("amy");
+    let expired = app.state.tokens.issue_access(&amy, Utc::now() - TimeDelta::hours(25)).unwrap();
+    let orphaned = app.token(&amy);
+    app.state.db.lock().execute("DELETE FROM users", []).unwrap();
+
+    for token in [None, Some("garbage"), Some(&*expired), Some(&*orphaned)] {
+        for path in ["/me", "/matches", "/bets", "/ranking", "/users", "/me/settings/stats"] {
+            let path = format!("/api/v1{path}");
+            let response = app.request(Method::GET, &path, token, None).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{path} with {token:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_invitation_can_be_accepted_once() {
+    let app = TestApp::new();
+    let admin = app.admin();
+    let invited =
+        app.send(Method::POST, "/api/v1/users", &admin, json!({ "username": "newbie" })).await;
+    assert_eq!(invited.status, StatusCode::CREATED);
+    assert_eq!(invited.json["user"]["active"], false);
+    assert_eq!(invited.json["user"]["invited_by"], "admin");
+    let token = invited.json["token"].as_str().unwrap();
+    assert_eq!(invited.json["url"], format!("http://localhost/invitations/{token}"));
+
+    let path = format!("/api/v1/invitations/{token}");
+    let info = app.request(Method::GET, &path, None, None).await;
+    assert_eq!(info.json, json!({ "username": "newbie" }));
+
+    let accept = |password: &str, confirmation: &str| {
+        let body = json!({ "password": password, "password_confirmation": confirmation });
+        app.request(Method::POST, format!("{path}/accept"), None, Some(body))
+    };
+    let mismatch = accept(PASSWORD, "nope").await;
+    assert_eq!(mismatch.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(mismatch.json["error"]["fields"]["password_confirmation"].is_array());
+    let short = accept("abc", "abc").await;
+    assert_eq!(short.json["error"]["message"], "Hasło jest za krótkie (przynajmniej 6 znaków)");
+
+    let accepted = accept(PASSWORD, PASSWORD).await;
+    assert_eq!(accepted.status, StatusCode::OK);
+    assert_eq!(accepted.json["user"]["username"], "newbie");
+    assert_eq!(app.login("newbie", PASSWORD).await.status, StatusCode::OK);
+
+    let reused = accept("another-password", "another-password").await;
+    assert_eq!(reused.status, StatusCode::NOT_FOUND);
+    assert_eq!(reused.error(), "invalid_token");
+}
+
+#[tokio::test]
+async fn rejects_blank_and_taken_usernames() {
+    let app = TestApp::new();
+    let admin = app.admin();
+    for (username, message) in
+        [("", "Login nie może być puste"), ("admin", "Login zostało już zajęte")]
+    {
+        let response =
+            app.send(Method::POST, "/api/v1/users", &admin, json!({ "username": username })).await;
+        assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(response.json["error"]["message"], message);
+        assert!(response.json["error"]["fields"]["username"].is_array());
+    }
+}
+
+#[tokio::test]
+async fn only_admins_manage_users() {
+    let app = TestApp::new();
+    let (admin, amy, bob) = (app.admin(), app.user("amy"), app.user("bob"));
+    let user = format!("/api/v1/users/{}", bob.id);
+    let requests = [
+        (Method::GET, "/api/v1/users".to_owned()),
+        (Method::POST, "/api/v1/users".to_owned()),
+        (Method::PATCH, format!("{user}/fin")),
+        (Method::POST, format!("{user}/resend-invitation")),
+        (Method::DELETE, user.clone()),
+    ];
+    for (method, path) in requests {
+        let response = app.send(method, &path, &amy, json!({ "username": "x" })).await;
+        assert_eq!(response.status, StatusCode::FORBIDDEN, "{path}");
+    }
+
+    let listed = app.get("/api/v1/users", &admin).await;
+    let names: Vec<_> = listed.json.as_array().unwrap().iter().map(|u| &u["username"]).collect();
+    assert_eq!(names, ["admin", "amy", "bob"]);
+    let toggled = app.send(Method::PATCH, &format!("{user}/fin"), &admin, Value::Null).await;
+    assert_eq!(toggled.json["fin"], true);
+    let deleted = app.send(Method::DELETE, &user, &admin, Value::Null).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    assert_eq!(app.get(&user, &admin).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn updates_only_the_given_settings() {
+    let app = TestApp::new();
+    let (amy, bob) = (app.user("amy"), app.user("bob"));
+    let patch = |settings: Value| {
+        app.send(Method::PATCH, "/api/v1/me/settings", &amy, json!({ "settings": settings }))
+    };
+    let mut expected = json!({
+        "drzewko_mode": false, "bet_lock": true, "push_enabled": false, "push_results": true,
+        "push_reminders": true, "theme": "light", "favorite_user_ids": [],
+        "match_order_by_ranking": false, "virtual_players": false, "seed_strategy": false,
+        "rule_strategy": false,
+    });
+    assert_eq!(patch(json!({ "bet_lock": true })).await.json["settings"], expected);
+
+    expected["theme"] = "auto".into();
+    assert_eq!(patch(json!({ "theme": "auto" })).await.json["settings"], expected);
+    assert_eq!(patch(json!({ "theme": "neon" })).await.json["settings"], expected);
+
+    expected["favorite_user_ids"] = json!([bob.id]);
+    let ids = json!([bob.id, bob.id, amy.id, 0]);
+    assert_eq!(patch(json!({ "favorite_user_ids": ids })).await.json["settings"], expected);
+    assert_eq!(app.get("/api/v1/me", &amy).await.json["settings"], expected);
+}
+
+#[tokio::test]
+async fn counts_enabled_settings() {
+    let app = TestApp::new();
+    let (amy, bob) = (app.user("amy"), app.user("bob"));
+    app.configure(&amy, |settings| settings.bet_lock = true);
+    app.configure(&bob, |settings| {
+        settings.bet_lock = true;
+        settings.theme = "dark".parse().unwrap();
+    });
+    let stats = app.get("/api/v1/me/settings/stats", &amy).await;
+    assert_eq!(
+        stats.json,
+        json!({
+            "drzewko_mode": 0, "bet_lock": 2, "push_enabled": 0, "match_order_by_ranking": 0,
+            "virtual_players": 0, "seed_strategy": 0, "rule_strategy": 0, "theme": 1,
+        })
+    );
+}

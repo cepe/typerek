@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
-use rusqlite::{Connection, ToSql, Transaction, params_from_iter};
+use rusqlite::{Connection, ToSql, Transaction, params, params_from_iter};
 
 use crate::domain::{Bet, Settings};
 use crate::store::Timestamp;
@@ -171,6 +171,7 @@ pub fn pg_dump(conn: &mut Connection, path: &Path) -> Result<Summary> {
         "UPDATE users SET invited_by_id = NULL WHERE invited_by_id NOT IN (SELECT id FROM users)",
         [],
     )?;
+    restore_sequences(&tx, &dump)?;
     tx.commit()?;
     Ok(Summary(counts))
 }
@@ -203,6 +204,25 @@ fn insert(tx: &Transaction<'_>, table: &Table, copy: &Copy<'_>) -> Result<usize>
         statement.execute(params_from_iter(values))?;
     }
     Ok(copy.rows.len())
+}
+
+/// Continues numbering where PostgreSQL left off, so ids of deleted rows, which others
+/// may still refer to, are never given out again.
+fn restore_sequences(tx: &Transaction<'_>, dump: &str) -> Result<()> {
+    let mut statement =
+        tx.prepare("UPDATE sqlite_sequence SET seq = max(seq, ?2) WHERE name = ?1")?;
+    for (table, last_id) in dump.lines().filter_map(parse_sequence) {
+        statement.execute(params![table, last_id])?;
+    }
+    Ok(())
+}
+
+/// Parses `SELECT pg_catalog.setval('public.users_id_seq', 102, true);`.
+fn parse_sequence(line: &str) -> Option<(&str, i64)> {
+    let (sequence, rest) = line.strip_prefix("SELECT pg_catalog.setval('")?.split_once("', ")?;
+    let table = sequence.rsplit('.').next()?.trim_matches('"').strip_suffix("_id_seq")?;
+    let (last_id, _) = rest.split_once(',')?;
+    Some((table, last_id.parse().ok()?))
 }
 
 /// The contents of one `COPY … FROM stdin` block.
@@ -276,6 +296,13 @@ mod tests {
         assert_eq!(users.columns, ["id", "name"]);
         assert_eq!(users.rows[0][1].as_deref(), Some("a\\b\tc"));
         assert_eq!(users.rows[1][1], None);
+    }
+
+    #[test]
+    fn parses_sequences() {
+        let line = "SELECT pg_catalog.setval('public.users_id_seq', 102, true);";
+        assert_eq!(parse_sequence(line), Some(("users", 102)));
+        assert_eq!(parse_sequence("SELECT 1;"), None);
     }
 
     #[test]
