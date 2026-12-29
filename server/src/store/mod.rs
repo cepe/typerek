@@ -34,6 +34,9 @@ impl Db {
              PRAGMA synchronous = NORMAL;
              PRAGMA busy_timeout = 5000;",
         )?;
+        // Fails now instead of at the first bet when the file belongs to someone else.
+        conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK;")
+            .with_context(|| format!("cannot write to database {}", path.display()))?;
         Self::prepare(conn)
     }
 

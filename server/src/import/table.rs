@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fmt::Display;
 use std::str::FromStr;
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 
 /// A table of an old database, with every value as text.
 #[derive(Debug)]
@@ -60,8 +60,12 @@ impl<'a> Row<'a> {
         self.optional(column)?.with_context(|| format!("{column} is missing"))
     }
 
-    /// Both databases write booleans as `t` and `f`.
-    pub fn flag(&self, column: &str) -> bool {
-        self.text(column) == Some("t")
+    /// A boolean; NULL and a missing column count as false.
+    pub fn flag(&self, column: &str) -> Result<bool> {
+        match self.text(column) {
+            Some("t" | "1") => Ok(true),
+            Some("f" | "0") | None => Ok(false),
+            Some(other) => bail!("invalid {column} {other:?}"),
+        }
     }
 }

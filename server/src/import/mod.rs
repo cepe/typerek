@@ -13,6 +13,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
+use csv::Trim;
 use rusqlite::{Connection, Transaction, params};
 use serde::Deserialize;
 
@@ -58,8 +59,11 @@ struct People(HashMap<(String, String), String>);
 impl People {
     fn read(path: &Path) -> Result<Self> {
         let mut people = HashMap::new();
-        for row in csv::Reader::from_path(path)?.deserialize() {
+        let mut spellings = HashMap::new();
+        for row in csv::ReaderBuilder::new().trim(Trim::All).from_path(path)?.deserialize() {
             let PlayerRow { osoba, nick, edycje } = row?;
+            let spelling = spellings.entry(osoba.to_lowercase()).or_insert_with(|| osoba.clone());
+            ensure!(*spelling == osoba, "{spelling} and {osoba} differ only in case");
             for edition in edycje.split_whitespace() {
                 let duplicate =
                     people.insert((edition.to_owned(), nick.to_lowercase()), osoba.clone());
@@ -107,15 +111,26 @@ pub fn run(conn: &mut Connection, manifest: &Path) -> Result<Vec<String>> {
     let mut accounts = Accounts { tx: &tx, people: &people, ids: HashMap::new() };
     accounts.carry_over(edition, season)?;
 
-    let summary = editions
+    let mut summary: Vec<String> = editions
         .iter()
         .map(|(edition, season)| {
             import_edition(&tx, edition, season, &mut accounts)
                 .with_context(|| format!("cannot import edition {}", edition.id))
         })
         .collect::<Result<_>>()?;
+    summary.push(describe_uninvited(&tx)?);
     tx.commit()?;
     Ok(summary)
+}
+
+/// Lists the accounts nobody can sign in to yet. A name that should not be there hints at
+/// a mistake in the players list.
+fn describe_uninvited(conn: &Connection) -> Result<String> {
+    let names: Vec<String> = conn
+        .prepare("SELECT username FROM users WHERE password_digest IS NULL ORDER BY username")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(format!("{} accounts without a password: {}", names.len(), names.join(", ")))
 }
 
 /// The accounts created so far, by person.
@@ -285,7 +300,7 @@ fn import_matches(
         .collect()
 }
 
-/// Checks that the ranking is the same as in the old database, and describes the edition.
+/// Checks that the ranking is the same as the one computed from the old database, and describes the edition.
 fn verify(
     conn: &Connection,
     pool: &Pool,

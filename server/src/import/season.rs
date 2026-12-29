@@ -12,7 +12,10 @@ use crate::domain::{Answer, Bet, Match, Odds, Settings};
 use crate::store::Timestamp;
 
 const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
+const PG_CUSTOM_MAGIC: &[u8] = b"PGDMP";
 const TABLES: [&str; 3] = ["users", "matches", "answers"];
+const NULLABLE_IN_MATCHES: [&str; 8] =
+    ["win_a", "tie", "win_b", "win_tie_a", "win_tie_b", "not_tie", "result_a", "result_b"];
 
 pub struct Season {
     pub users: Vec<OldUser>,
@@ -44,13 +47,16 @@ impl Season {
     /// Reads a `pg_dump` file or, for the first edition, a SQLite database.
     pub fn read(path: &Path) -> Result<Self> {
         let contents = fs::read(path)?;
+        ensure!(
+            !contents.starts_with(PG_CUSTOM_MAGIC),
+            "this is a binary dump; convert it with pg_restore -f dump.sql"
+        );
         let tables = if contents.starts_with(SQLITE_MAGIC) {
             sqlite::read(path, &TABLES)?
         } else {
             pg_dump::parse(str::from_utf8(&contents)?)?
         };
-        let mut matches =
-            read_table(&tables, "matches", &["result_a", "result_b", "not_tie"], read_match)?;
+        let mut matches = read_table(&tables, "matches", &NULLABLE_IN_MATCHES, read_match)?;
         matches.sort_by_key(|game| (game.start, game.id));
         Ok(Self {
             users: read_table(&tables, "users", &["admin", "fin"], read_user)?,
@@ -82,8 +88,8 @@ fn read_user(row: Row<'_>) -> Result<OldUser> {
         id: row.required("id")?,
         username: row.required::<String>("username")?.trim().to_owned(),
         password_digest: row.optional("password_digest")?,
-        admin: row.flag("admin"),
-        fin: row.flag("fin"),
+        admin: row.flag("admin")?,
+        fin: row.flag("fin")?,
         invited_by_id: row.optional("invited_by_id")?,
         invitation_accepted_at: row.optional("invitation_accepted_at")?,
         settings: settings.unwrap_or_default(),
@@ -117,7 +123,7 @@ fn read_answer(row: Row<'_>) -> Result<OldAnswer> {
             match_id: row.required("match_id")?,
             user_id: row.required("user_id")?,
             bet: *bet,
-            locked: row.flag("locked"),
+            locked: row.flag("locked")?,
         },
         created_at: row.required("created_at")?,
         updated_at: row.required("updated_at")?,

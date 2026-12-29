@@ -43,6 +43,7 @@ fn imports_every_edition() {
             "Euro 2024: 2 players, 2 matches, 3 bets, won by bob",
             "Euro 2024 (side): 1 players, 2 matches, 1 bets, won by amy_b",
             "World Cup 2026: 1 players, 1 matches, 1 bets, won by amy_b",
+            "2 accounts without a password: bob, cat",
         ]
     );
     let conn = db.lock();
@@ -76,6 +77,8 @@ fn refuses_inconsistent_history() {
     assert!(unknown.contains("bob of edition old is not on the players list"), "{unknown}");
     let twice = import_with("players.csv", |text| text.replace("bob,bob", "Amy,bob"));
     assert!(twice.contains("already takes part"), "{twice}");
+    let case = import_with("players.csv", |text| text.replace("Amy,amy_b", "amy ,amy_b"));
+    assert!(case.contains("differ only in case"), "{case}");
     let password = import_with("new.sql", |text| text.replace("digest\t", "\\N\t"));
     assert!(password.contains("amy_b has no password"), "{password}");
     let odds = import_with("side.sql", |text| text.replace("2.1\t1.1", "2.1\t1.3"));
@@ -84,6 +87,12 @@ fn refuses_inconsistent_history() {
     assert!(start.contains("differs from the other pool"), "{start}");
     let column = import_with("old.sql", |text| text.replace("result_a", "score_a"));
     assert!(column.contains("no column result_a"), "{column}");
+    let odds = import_with("new.sql", |text| text.replace("win_a", "odds_a"));
+    assert!(odds.contains("no column win_a"), "{odds}");
+    let flag = import_with("new.sql", |text| text.replace("\tt\t", "\tyes\t"));
+    assert!(flag.contains("\"yes\""), "{flag}");
+    let binary = import_with("old.sql", |text| format!("PGDMP{text}"));
+    assert!(binary.contains("binary dump"), "{binary}");
 }
 
 #[test]

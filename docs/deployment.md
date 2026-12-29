@@ -20,8 +20,15 @@ Edit `.env`:
 - The `VAPID_*` keys, if you want [push notifications](#push-notifications).
 
 If the old Rails version still runs on this server, take a last dump of its database and
-stop it with its own `docker compose down` before switching to this version. Without `-v`
-this keeps its `postgres` volume. Start from a fresh `.env`, as the old one has different
+stop it before switching to this version. In its directory:
+
+```bash
+docker compose stop web     # no more bets
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" typerek_production' > last.sql
+docker compose down         # without -v, which would delete the database
+```
+
+ Start from a fresh `.env`, as the old one has different
 variables.
 
 ## 2. Build
@@ -48,7 +55,9 @@ players list to `history/` next to `docker-compose.yaml` (git ignores it), then:
 docker compose run --rm -v "$PWD/history:/history:ro" typerek import /history/history.json
 ```
 
-It prints a line for each edition, with its winner. The import is all or nothing: if
+It prints a line for each edition with its winner, then the accounts that have no password.
+Compare the winners with what you remember, and look for people on the second list who
+should have been recognised under another username. The import is all or nothing: if
 anything is wrong, the database stays empty and you can run it again. Afterwards delete
 `history/` from the server, as the dumps contain password hashes and e-mail addresses.
 
@@ -68,19 +77,20 @@ anything is wrong, the database stays empty and you can run it again. Afterwards
 }
 ```
 
-- `dump` is a plain-text `pg_dump` of a single database, or the SQLite file of the first
+- `dump` is a plain-text `pg_dump` of a single database (not `-Fc`, nor `--inserts`), or the SQLite file of the first
   edition.
 - `accounts` names the edition that accounts, admin rights, passwords and settings come
   from. People known only from other editions get an account without a password; an admin
   can send them an invitation.
 - Editions with the same `tournament` are separate leagues of it, told apart by `pool`.
   Their matches must be the same.
+- `rewarded_positions` is how many top places win a prize; none by default.
 
 `players.csv` tells who is who, as people changed their usernames. Its columns are `osoba`
 (person), `nick` (username) and `edycje` (ids of the editions, separated by spaces). Rows
-with the same `osoba` become one account. Every username in the dumps must be listed.
+with exactly the same `osoba` become one account, others stay separate. Every username in the dumps must be listed.
 
-The import stops if any ranking comes out different than in the original database. E-mail
+The import stops if any ranking comes out different than the one computed from the dump. E-mail
 addresses, comments and push subscriptions are not imported.
 [`server/tests/history`](../server/tests/history) has a complete example.
 
@@ -127,20 +137,28 @@ after a change every player has to turn notifications on again.
 ## Backups
 
 [`scripts/backup.sh`](../scripts/backup.sh) saves a consistent copy of the database to
-`backups/`, also while the app runs. Daily at 3:00, keeping two weeks:
+`backups/`, also while the app runs. Run it as the user whose `UID` is in `.env`, not as
+root, or the container will not be able to read the files back. Daily at 3:00, keeping two
+weeks:
 
 ```cron
 0 3 * * * cd /path/to/typerek && scripts/backup.sh && find backups -name 'typerek_*.sqlite3' -mtime +14 -delete
 ```
 
-Copy the backups off the server and treat them as secrets.
+On NixOS, put the same line, with the user name before `cd`, in
+`services.cron.systemCronJobs` and set `services.cron.enable = true`.
+
+If a backup fails, the old ones are kept and cron mails the error, so make sure someone
+gets that mail. Copy the backups off the server and treat them as secrets.
 
 To restore one, **replacing the current database**:
 
 ```bash
 docker compose down
 docker compose run --rm -v "$PWD/backups:/backups:ro" --entrypoint sh typerek -c \
-  'rm -f /data/typerek.sqlite3-* && cp /backups/typerek_2028-06-10_0300.sqlite3 /data/typerek.sqlite3'
+  'cp /backups/typerek_2028-06-10_0300.sqlite3 /data/new.sqlite3 &&
+   rm -f /data/typerek.sqlite3-wal /data/typerek.sqlite3-shm &&
+   mv /data/new.sqlite3 /data/typerek.sqlite3'
 docker compose up -d
 ```
 
@@ -152,7 +170,9 @@ git pull
 docker compose up --build -d
 ```
 
-The server updates the database schema by itself when it starts.
+The server updates the database schema by itself when it starts. An older version refuses
+to run on a newer schema, so to go back, check out the previous commit, rebuild and restore
+the backup made before the update.
 
 ## Settings
 
@@ -167,7 +187,7 @@ commands.
 | `VAPID_PUBLIC_KEY` | unset | Web Push key built into the frontend |
 | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | unset | Web Push on the server |
 | `DOCKER_WEB_PORT_FORWARD` | `127.0.0.1:8000` | Published address |
-| `UID`, `GID` | `1000` | Owner of the database, set when building |
+| `UID`, `GID` | `1000` | Owner of the database, set when building; keep them after the first start |
 
 Outside Docker, the server also reads `PORT` (`8000`), `DATABASE_PATH`
 (`typerek.sqlite3`) and `PUBLIC_DIR` (`public`, the built frontend).
