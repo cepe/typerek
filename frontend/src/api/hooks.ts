@@ -6,7 +6,6 @@ import type {
   Answer,
   BetType,
   Career,
-  HallOfFameEntry,
   InvitationCreated,
   InvitationInfo,
   Match,
@@ -27,7 +26,6 @@ export const queryKeys = {
   rankingHistory: ['ranking', 'history'] as const,
   virtualPlayer: (key: string) => ['ranking', 'virtual', key] as const,
   pools: ['pools'] as const,
-  hallOfFame: ['hall-of-fame'] as const,
   careers: ['career'] as const,
   career: (id: number | string) => ['career', String(id)] as const,
   users: ['users'] as const,
@@ -77,13 +75,6 @@ export function usePools() {
     queryFn: () => api.get<Pool[]>('/pools'),
     // Every page asks which pool it is about; new ones appear once in a blue moon.
     staleTime: 60_000,
-  })
-}
-
-export function useHallOfFame() {
-  return useQuery({
-    queryKey: queryKeys.hallOfFame,
-    queryFn: () => api.get<HallOfFameEntry[]>('/hall-of-fame'),
   })
 }
 
@@ -187,7 +178,6 @@ function useMatchMutation<T, V>(mutationFn: (variables: V, url: (path: string) =
         queryKeys.matches,
         queryKeys.ranking,
         queryKeys.pools,
-        queryKeys.hallOfFame,
         queryKeys.careers,
       ]) {
         qc.invalidateQueries({ queryKey })

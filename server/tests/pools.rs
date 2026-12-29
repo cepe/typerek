@@ -1,4 +1,4 @@
-//! Tournaments side by side, careers and the all-time table.
+//! Tournaments side by side, and careers across them.
 
 mod common;
 
@@ -110,7 +110,7 @@ async fn admins_add_and_edit_pools() {
 }
 
 #[tokio::test]
-async fn sums_up_careers_over_completed_pools() {
+async fn lists_a_players_career() {
     let app = TestApp::new();
     let (amy, bob) = (app.user("amy"), app.user("bob"));
     let game = app.game(&Game::finished((1, 0)));
@@ -123,27 +123,11 @@ async fn sums_up_careers_over_completed_pools() {
     app.answer(game, &amy, "not_tie");
     app.answer(game, &bob, "win_b");
 
-    // The last matches were yesterday; more of them may be on the way.
-    assert_eq!(app.get("/api/v1/hall-of-fame", &amy).await.json, json!([]));
-    let long_ago = "UPDATE matches SET start = '2020-01-01 00:00:00.000000'";
-    app.state.db.lock().execute(long_ago, []).unwrap();
-
-    // Still being played, so it does not count towards the all-time table.
+    // Amy does not take part in this one.
     let third = app.pool("Euro 2032", None);
     app.join(&third, &bob);
     app.game(&Game::finished((0, 1)));
     app.game(&Game::upcoming());
-
-    let table = app.get("/api/v1/hall-of-fame", &amy).await.json;
-    assert_eq!(
-        table,
-        json!([
-            { "user": { "id": bob.id, "username": "bob" }, "editions": 2, "wins": 1,
-              "podiums": 2, "points": 4.0, "accuracy": 1 },
-            { "user": { "id": amy.id, "username": "amy" }, "editions": 2, "wins": 1,
-              "podiums": 2, "points": 2.7, "accuracy": 2 },
-        ])
-    );
 
     let career = app.get(format!("/api/v1/users/{}/career", amy.id), &bob).await.json;
     assert_eq!(career["user"]["username"], "amy");

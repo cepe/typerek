@@ -88,16 +88,6 @@ export interface Career {
   seasons: CareerSeason[]
 }
 
-// Totals over all completed pools (GET /hall-of-fame).
-export interface HallOfFameEntry {
-  user: { id: number; username: string }
-  editions: number
-  wins: number
-  podiums: number
-  points: number
-  accuracy: number
-}
-
 export interface CurrentUser {
   id: number
   username: string

@@ -52,7 +52,6 @@ fn api() -> Router<AppState> {
         .route("/me/settings/stats", get(me::settings_stats))
         .route("/pools", get(pools::index).post(pools::create))
         .route("/pools/{id}", put(pools::update))
-        .route("/hall-of-fame", get(pools::hall_of_fame))
         .route("/matches", get(matches::index).post(matches::create))
         .route(
             "/matches/{id}",

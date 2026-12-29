@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { useHallOfFame, usePools } from '@/api/hooks'
-import type { HallOfFameEntry, Pool } from '@/api/types'
+import { Link } from 'react-router-dom'
+import { usePools } from '@/api/hooks'
+import type { Pool } from '@/api/types'
 import { useAuth } from '@/auth/AuthContext'
 import PoolForm from '@/components/PoolForm'
 import RankBadge from '@/components/RankBadge'
@@ -56,15 +56,21 @@ function PoolCard({ pool, onEdit }: { pool: Pool; onEdit?: () => void }) {
   )
 }
 
-function Editions() {
+// Every tournament with its podium, newest first.
+export default function TournamentsPage() {
   const { isAdmin } = useAuth()
   const { data, isLoading, isError } = usePools()
   // The pool being edited, or 'new'.
   const [form, setForm] = useState<Pool | 'new' | null>(null)
+  useDocumentTitle('Turnieje')
+
   if (isLoading) return <Loading />
   if (isError || !data) return <ErrorBox />
   return (
     <>
+      <h1 className="mb-4 flex items-center gap-2">
+        <i className="fas fa-layer-group text-brand" aria-hidden="true" /> Turnieje
+      </h1>
       {isAdmin && form === null && (
         <button type="button" className="btn btn-outline btn-sm mb-4" onClick={() => setForm('new')}>
           <i className="fas fa-plus" aria-hidden="true" /> Dodaj turniej
@@ -83,83 +89,6 @@ function Editions() {
           <PoolCard key={pool.id} pool={pool} onEdit={isAdmin ? () => setForm(pool) : undefined} />
         ))}
       </div>
-    </>
-  )
-}
-
-function HallOfFameRow({ entry, isMe }: { entry: HallOfFameEntry; isMe: boolean }) {
-  return (
-    <tr className={isMe ? 'bg-highlight/70' : undefined}>
-      <td className="w-full max-w-0 truncate px-4 py-2 font-medium sm:px-5">
-        <Link to={`/players/${entry.user.id}`} className="text-ink hover:text-brand">
-          {entry.user.username}
-        </Link>
-      </td>
-      <td className="px-2 py-2 text-center">{entry.wins || '–'}</td>
-      <td className="px-2 py-2 text-center">{entry.podiums || '–'}</td>
-      <td className="hidden px-2 py-2 text-center sm:table-cell">{entry.editions}</td>
-      <td className="hidden px-2 py-2 text-center sm:table-cell">{entry.accuracy}</td>
-      <td className="px-4 py-2 text-right font-bold sm:px-5">{pointsDisplay(entry.points)}</td>
-    </tr>
-  )
-}
-
-function HallOfFame() {
-  const { user } = useAuth()
-  const { data, isLoading, isError } = useHallOfFame()
-  if (isLoading) return <Loading />
-  if (isError || !data) return <ErrorBox />
-  return (
-    <div className="card overflow-x-auto">
-      <table className="w-full text-sm tabular-nums">
-        <thead>
-          <tr className="border-b border-line text-xs text-muted">
-            <th className="px-4 py-3 text-left font-semibold sm:px-5">Gracz</th>
-            <th className="px-2 py-3 font-semibold">Wygrane</th>
-            <th className="px-2 py-3 font-semibold">Podia</th>
-            <th className="hidden px-2 py-3 font-semibold sm:table-cell">Edycje</th>
-            <th className="hidden px-2 py-3 font-semibold sm:table-cell">Trafienia</th>
-            <th className="px-4 py-3 text-right font-semibold sm:px-5">Punkty</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-line/60">
-          {data.map((entry) => (
-            <HallOfFameRow key={entry.user.id} entry={entry} isMe={entry.user.id === user?.id} />
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
-// Every tournament with its podium, and the all-time table across them.
-export default function TournamentsPage() {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const allTime = searchParams.get('view') === 'all-time'
-  useDocumentTitle('Turnieje')
-
-  return (
-    <>
-      <h1 className="mb-4 flex items-center gap-2">
-        <i className="fas fa-layer-group text-brand" aria-hidden="true" /> Turnieje
-      </h1>
-      <div className="mb-5 flex border-b border-line">
-        <button
-          type="button"
-          onClick={() => setSearchParams({}, { replace: true })}
-          className={`tab${allTime ? '' : ' tab-active'}`}
-        >
-          Edycje
-        </button>
-        <button
-          type="button"
-          onClick={() => setSearchParams({ view: 'all-time' }, { replace: true })}
-          className={`tab${allTime ? ' tab-active' : ''}`}
-        >
-          Tabela wszech czasów
-        </button>
-      </div>
-      {allTime ? <HallOfFame /> : <Editions />}
     </>
   )
 }
