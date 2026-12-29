@@ -31,3 +31,6 @@
 !/tmp/pids/.keep
 
 /public/assets
+
+# Private working notes and database dumps (contain password hashes)
+/notes/

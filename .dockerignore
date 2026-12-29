@@ -12,3 +12,6 @@ log
 .env.*
 .idea
 *.swp
+
+# Private notes and database dumps must never end up in an image
+/notes/
