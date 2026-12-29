@@ -11,7 +11,7 @@ use super::validation::{Field, ValidationErrors};
 use super::views::{ProfileMatch, UserView};
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
-use crate::domain::{Bet, Pool, User};
+use crate::domain::{Bet, User};
 use crate::store::{answers, matches, participations, users};
 
 const USERNAME: Field = Field { key: "username", label: "Login" };
@@ -19,12 +19,15 @@ const USERNAME: Field = Field { key: "username", label: "Login" };
 pub async fn index(
     State(app): State<AppState>,
     _: Admin,
-    InPool(pool): InPool,
+    pool: Option<InPool>,
 ) -> ApiResult<Json<Vec<UserView>>> {
     let conn = app.db.lock();
     let users = users::all(&conn)?;
-    let fin: HashMap<i64, bool> =
-        participations::of_pool(&conn, pool.id)?.iter().map(|p| (p.user_id, p.fin)).collect();
+    let participations = match pool {
+        Some(InPool(pool)) => participations::of_pool(&conn, pool.id)?,
+        None => Vec::new(),
+    };
+    let fin: HashMap<i64, bool> = participations.iter().map(|p| (p.user_id, p.fin)).collect();
     let names: HashMap<i64, String> =
         users.iter().map(|user| (user.id, user.username.clone())).collect();
     let views = users
@@ -48,14 +51,14 @@ pub struct Invitation {
 
 fn invitation(
     app: &AppState,
-    pool: &Pool,
+    pool: Option<InPool>,
     user: User,
     headers: &HeaderMap,
 ) -> ApiResult<Invitation> {
     let token = app.tokens.issue_invitation(&user, Utc::now())?;
     Ok(Invitation {
         url: format!("{}/invitations/{token}", base_url(&app.config, headers)),
-        user: UserView::load(&app.db.lock(), pool, user)?,
+        user: UserView::load(&app.db.lock(), pool.map(|InPool(pool)| pool.id), user)?,
         token,
     })
 }
@@ -69,7 +72,7 @@ pub struct NewUser {
 pub async fn create(
     State(app): State<AppState>,
     Admin(admin): Admin,
-    InPool(pool): InPool,
+    pool: Option<InPool>,
     headers: HeaderMap,
     Json(new): Json<NewUser>,
 ) -> ApiResult<(StatusCode, Json<Invitation>)> {
@@ -83,19 +86,19 @@ pub async fn create(
         errors.into_result()?;
         users::invite(&conn, &new.username, Some(admin.id))?
     };
-    Ok((StatusCode::CREATED, Json(invitation(&app, &pool, user, &headers)?)))
+    Ok((StatusCode::CREATED, Json(invitation(&app, pool, user, &headers)?)))
 }
 
 /// Also serves as a password reset for users who are already active.
 pub async fn resend_invitation(
     State(app): State<AppState>,
     _: Admin,
-    InPool(pool): InPool,
+    pool: Option<InPool>,
     Id(id): Id,
     headers: HeaderMap,
 ) -> ApiResult<Json<Invitation>> {
     let user = users::find(&app.db.lock(), id)?.ok_or(ApiError::NotFound)?;
-    Ok(Json(invitation(&app, &pool, user, &headers)?))
+    Ok(Json(invitation(&app, pool, user, &headers)?))
 }
 
 #[derive(Serialize)]
@@ -144,7 +147,8 @@ pub async fn destroy(State(app): State<AppState>, _: Admin, Id(id): Id) -> ApiRe
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Marks the user as settled up for the pool or not, adding them to it if needed.
+/// Marks the user as settled up for the pool, adding them to it if needed, or takes that
+/// back, removing them again unless they have placed a bet.
 pub async fn toggle_fin(
     State(app): State<AppState>,
     _: Admin,
@@ -155,9 +159,13 @@ pub async fn toggle_fin(
     let tx = conn.transaction()?;
     let user = users::find(&tx, id)?.ok_or(ApiError::NotFound)?;
     let fin = participations::find(&tx, pool.id, id)?.is_some_and(|p| p.fin);
-    participations::join(&tx, pool.id, id)?;
-    participations::set_fin(&tx, pool.id, id, !fin)?;
-    let view = UserView::load(&tx, &pool, user)?;
+    if fin && answers::of_user(&tx, pool.id, id)?.is_empty() {
+        participations::leave(&tx, pool.id, id)?;
+    } else {
+        participations::join(&tx, pool.id, id)?;
+        participations::set_fin(&tx, pool.id, id, !fin)?;
+    }
+    let view = UserView::load(&tx, Some(pool.id), user)?;
     tx.commit()?;
     Ok(Json(view))
 }

@@ -43,6 +43,13 @@ pub fn join(conn: &Connection, pool_id: i64, user_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Removes the user from the pool, together with any bets.
+pub fn leave(conn: &Connection, pool_id: i64, user_id: i64) -> Result<()> {
+    conn.prepare_cached("DELETE FROM participations WHERE pool_id = ? AND user_id = ?")?
+        .execute([pool_id, user_id])?;
+    Ok(())
+}
+
 pub fn set_fin(conn: &Connection, pool_id: i64, user_id: i64, fin: bool) -> Result<()> {
     conn.prepare_cached("UPDATE participations SET fin = ?3 WHERE pool_id = ?1 AND user_id = ?2")?
         .execute(params![pool_id, user_id, fin])?;

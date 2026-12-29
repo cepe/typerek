@@ -251,30 +251,36 @@ struct Imported {
     mirrored: bool,
 }
 
-/// Imports the matches, by their old ids. Those which another pool of the tournament
-/// brought already are shared.
+/// Imports the matches, by their old ids. The pools of one tournament share theirs, so
+/// for all but the first the matches must be there already.
 fn import_matches(
     tx: &Transaction<'_>,
     pool: &Pool,
     old: &[Match],
 ) -> Result<HashMap<i64, Imported>> {
     let existing = matches::of_tournament(tx, pool.tournament_id)?;
+    if existing.is_empty() {
+        return old
+            .iter()
+            .map(|game| {
+                let id = matches::create(tx, pool.tournament_id, game)?;
+                Ok((game.id, Imported { id, mirrored: false }))
+            })
+            .collect();
+    }
+    ensure!(existing.len() == old.len(), "the pools of the tournament have different matches");
     old.iter()
         .map(|game| {
-            let shared =
-                existing.iter().filter(|other| other.start == game.start).find_map(|other| {
-                    let teams = (&other.team_a, &other.team_b);
-                    let mirrored = teams == (&game.team_b, &game.team_a);
-                    (mirrored || teams == (&game.team_a, &game.team_b))
-                        .then_some(Imported { id: other.id, mirrored })
-                });
-            let imported = match shared {
-                Some(shared) => shared,
-                None => {
-                    Imported { id: matches::create(tx, pool.tournament_id, game)?, mirrored: false }
-                }
-            };
-            Ok((game.id, imported))
+            let shared = existing.iter().find_map(|other| {
+                let same = |game: &Match| Match { id: other.id, ..game.clone() } == *other;
+                let mirrored = !same(game);
+                (!mirrored || same(&game.mirrored())).then_some(Imported { id: other.id, mirrored })
+            });
+            let shared = shared.with_context(|| {
+                let Match { team_a, team_b, start, .. } = game;
+                format!("{team_a} – {team_b} of {start} differs from the other pool's")
+            })?;
+            Ok((game.id, shared))
         })
         .collect()
 }

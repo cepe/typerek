@@ -35,13 +35,13 @@ pub fn broadcast(conn: &Connection, title: &str, body: &str) -> Result<()> {
 }
 
 /// Queues the news that a match result was entered. Every participant who opted in gets
-/// it, bettor or not, since the ranking concerns them all.
+/// it once, bettor or not, since the ranking concerns them all.
 pub fn match_result(conn: &Connection, tournament_id: i64, game: &Match) -> Result<()> {
     let Some((a, b)) = game.score() else { return Ok(()) };
-    let willing = subscribers(conn, Settings::wants_results)?;
+    let mut willing = subscribers(conn, Settings::wants_results)?;
     for pool in pools::of_tournament(conn, tournament_id)? {
         let participants = participations::of_pool(conn, pool.id)?;
-        let recipients = participants.iter().map(|p| p.user_id).filter(|id| willing.contains(id));
+        let recipients = participants.iter().map(|p| p.user_id).filter(|id| willing.remove(id));
         Notification {
             title: "Wpisano wynik meczu",
             body: &format!("{} {a}–{b} {}. Ranking zaktualizowany.", game.team_a, game.team_b),

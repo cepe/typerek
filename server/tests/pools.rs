@@ -34,6 +34,19 @@ async fn every_pool_has_its_own_matches_bets_and_ranking() {
         assert_eq!(app.get(path, &bob).await.status, StatusCode::NOT_FOUND);
     }
 
+    // Nor can it be changed or bet on from another one.
+    let admin = app.admin();
+    for (method, action, body) in [
+        (Method::PUT, "", json!({ "team_a": "X" })),
+        (Method::DELETE, "", json!(null)),
+        (Method::PUT, "/bet", json!({ "result": "tie" })),
+        (Method::PUT, "/lock", json!({ "locked": true })),
+    ] {
+        let path = format!("/api/v1/matches/{upcoming}{action}?pool=1");
+        assert_eq!(app.send(method, path, &admin, body).await.status, StatusCode::NOT_FOUND);
+    }
+    app.state.db.lock().execute("DELETE FROM users WHERE id = ?", [admin.id]).unwrap();
+
     // The first bet makes bob a participant.
     let bet = format!("/api/v1/matches/{upcoming}/bet?pool={}", next.id);
     let bet = app.send(Method::PUT, bet, &bob, json!({ "result": "tie" })).await;
@@ -109,6 +122,11 @@ async fn sums_up_careers_over_completed_pools() {
     let game = app.game(&Game::finished((0, 1)));
     app.answer(game, &amy, "not_tie");
     app.answer(game, &bob, "win_b");
+
+    // The last matches were yesterday; more of them may be on the way.
+    assert_eq!(app.get("/api/v1/hall-of-fame", &amy).await.json, json!([]));
+    let long_ago = "UPDATE matches SET start = '2020-01-01 00:00:00.000000'";
+    app.state.db.lock().execute(long_ago, []).unwrap();
 
     // Still being played, so it does not count towards the all-time table.
     let third = app.pool("Euro 2032", None);

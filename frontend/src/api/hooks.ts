@@ -1,12 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import api, { ApiClientError } from './client'
-import { usePoolScope } from '@/lib/pool'
+import { useCurrentPool, usePoolScope } from '@/lib/pool'
 import type {
   Answer,
   BetType,
   Career,
-  CurrentUser,
   HallOfFameEntry,
   InvitationCreated,
   InvitationInfo,
@@ -22,7 +21,6 @@ import type {
 } from './types'
 
 export const queryKeys = {
-  me: ['me'] as const,
   matches: ['matches'] as const,
   match: (id: number | string) => ['matches', String(id)] as const,
   ranking: ['ranking'] as const,
@@ -38,13 +36,14 @@ export const queryKeys = {
 }
 
 // ── Queries ───────────────────────────────────────────────────────────────────
-// Reads a resource of the pool in scope (see lib/pool).
+// Reads a resource of the pool in scope (see lib/pool), once that is known.
 function usePoolQuery<T>(queryKey: readonly unknown[], path: string, enabled = true) {
   const pool = usePoolScope()
+  const known = useCurrentPool() !== undefined
   return useQuery({
     queryKey: pool.key(queryKey),
     queryFn: () => api.get<T>(pool.api(path)),
-    enabled,
+    enabled: enabled && known,
   })
 }
 
@@ -76,6 +75,8 @@ export function usePools() {
   return useQuery({
     queryKey: queryKeys.pools,
     queryFn: () => api.get<Pool[]>('/pools'),
+    // Every page asks which pool it is about; new ones appear once in a blue moon.
+    staleTime: 60_000,
   })
 }
 
@@ -93,10 +94,12 @@ export function useCareer(id: number | string) {
   })
 }
 
+// Works without any pool too, so that people can be invited first.
 export function useUsers() {
+  const pool = usePoolScope()
   return useQuery({
-    queryKey: queryKeys.users,
-    queryFn: () => api.get<User[]>('/users'),
+    queryKey: pool.key(queryKeys.users),
+    queryFn: () => api.get<User[]>(pool.api('/users')),
   })
 }
 
@@ -110,9 +113,9 @@ export function useInvitation(token: string) {
 
 // ── Mutations ───────────────────────────────────────────────────────────────────
 // Applies a change of the viewer's own bet to the cached list and match right away. It
-// only ever touches the one match it targets, so on success there is nothing to refetch.
-// On failure the change is rolled back; a 422 means the cached view is stale (typically
-// the match has since started), so it is refetched too.
+// only ever touches the one match it targets, so on success these are not refetched.
+// On failure the change is rolled back; a 422 or 404 means the cached view is stale (the
+// match has since started or was deleted), so it is refetched too.
 function useOwnBetMutation<V extends { matchId: number }>(
   request: (variables: V, url: (path: string) => string) => Promise<Answer>,
   patch: (variables: V) => Partial<Match>,
@@ -142,10 +145,12 @@ function useOwnBetMutation<V extends { matchId: number }>(
       qc.setQueryData<MatchDetail>(matchKey(matchId), (match) => match && { ...match, ...fields })
       return previous
     },
+    // The first bet makes the viewer a participant, who appears in the ranking.
+    onSuccess: () => qc.invalidateQueries({ queryKey: pool.key(queryKeys.ranking) }),
     onError: (error, { matchId }, previous) => {
       qc.setQueryData(listKey, previous?.matches)
       qc.setQueryData(matchKey(matchId), previous?.match)
-      if (error instanceof ApiClientError && error.status === 422) {
+      if (error instanceof ApiClientError && [404, 422].includes(error.status)) {
         qc.invalidateQueries({ queryKey: listKey })
         qc.invalidateQueries({ queryKey: matchKey(matchId) })
       }
@@ -236,8 +241,9 @@ export function useResendInvitation() {
 
 export function useToggleFin() {
   const qc = useQueryClient()
+  const pool = usePoolScope()
   return useMutation({
-    mutationFn: (id: number) => api.patch<User>(`/users/${id}/fin`),
+    mutationFn: (id: number) => api.patch<User>(pool.api(`/users/${id}/fin`)),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.users }),
   })
 }
@@ -248,9 +254,4 @@ export function useDeleteUser() {
     mutationFn: (id: number) => api.delete(`/users/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.users }),
   })
-}
-
-// Used by the standing in the header; exported for explicit refreshes.
-export function fetchMe(): Promise<CurrentUser> {
-  return api.get<CurrentUser>('/me')
 }

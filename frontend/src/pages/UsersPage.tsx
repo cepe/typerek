@@ -28,6 +28,8 @@ function FinToggle({ user }: { user: User }) {
     <button type="button" title="Kliknij, aby przełączyć" disabled={toggle.isPending} onClick={() => toggle.mutate(user.id)}>
       {user.fin ? (
         <span className="badge badge-success cursor-pointer">Potwierdzony</span>
+      ) : user.fin === null ? (
+        <span className="badge cursor-pointer bg-surface text-muted">Nie gra</span>
       ) : (
         <span className="badge badge-danger cursor-pointer">Niepotwierdzony</span>
       )}

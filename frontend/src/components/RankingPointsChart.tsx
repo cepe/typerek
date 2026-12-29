@@ -244,6 +244,7 @@ interface Props {
 
 export default function RankingPointsChart({ enabled }: Props) {
   const { data, isLoading, isError } = useRankingHistory(enabled)
+  const rewarded = useRanking().data?.rewarded_positions ?? 0
   const { user: me } = useAuth()
   const { favoriteUserIds } = useSettings()
   const [highlightedIds, setHighlightedIds] = useState<Set<number>>(() =>
@@ -264,7 +265,6 @@ export default function RankingPointsChart({ enabled }: Props) {
   const favorites = new Set(favoriteUserIds)
   const totalUsers = series.length
   const lastIdx = matches.length - 1
-  const rewarded = useRanking().data?.rewarded_positions ?? 0
 
   const finalRankMap = new Map(series.map(s => [s.user.id, s.positions[lastIdx] ?? totalUsers]))
   const userMap = new Map(series.map(s => [String(s.user.id), s.user.username]))

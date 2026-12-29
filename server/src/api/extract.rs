@@ -1,4 +1,4 @@
-use axum::extract::{FromRequest, FromRequestParts, Path, Query};
+use axum::extract::{FromRequest, FromRequestParts, OptionalFromRequestParts, Path, Query};
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
@@ -62,14 +62,28 @@ impl FromRequestParts<AppState> for InPool {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
+        <Self as OptionalFromRequestParts<AppState>>::from_request_parts(parts, app)
+            .await?
+            .ok_or(ApiError::NotFound)
+    }
+}
+
+/// `None` means that there are no pools yet.
+impl OptionalFromRequestParts<AppState> for InPool {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        app: &AppState,
+    ) -> Result<Option<Self>, ApiError> {
         let Query(query) =
             Query::<PoolQuery>::try_from_uri(&parts.uri).map_err(|_| ApiError::NotFound)?;
         let conn = app.db.lock();
         let pool = match query.pool {
-            Some(id) => pools::find(&conn, id)?,
+            Some(id) => Some(pools::find(&conn, id)?.ok_or(ApiError::NotFound)?),
             None => pools::newest(&conn)?,
         };
-        pool.map(Self).ok_or(ApiError::NotFound)
+        Ok(pool.map(Self))
     }
 }
 
@@ -80,7 +94,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Id {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
-        Path::from_request_parts(parts, state)
+        <Path<i64> as FromRequestParts<S>>::from_request_parts(parts, state)
             .await
             .map(|Path(id)| Self(id))
             .map_err(|_| ApiError::NotFound)

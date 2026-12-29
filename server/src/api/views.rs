@@ -137,9 +137,10 @@ impl UserView {
         }
     }
 
-    pub fn load(conn: &Connection, pool: &Pool, user: User) -> rusqlite::Result<Self> {
+    pub fn load(conn: &Connection, pool_id: Option<i64>, user: User) -> rusqlite::Result<Self> {
         let inviter = user.invited_by_id.map(|id| users::find(conn, id)).transpose()?.flatten();
-        let participation = participations::find(conn, pool.id, user.id)?;
+        let participation =
+            pool_id.map(|id| participations::find(conn, id, user.id)).transpose()?.flatten();
         Ok(Self::new(user, participation.map(|p| p.fin), inviter.map(|inviter| inviter.username)))
     }
 }

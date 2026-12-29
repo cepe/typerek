@@ -15,6 +15,7 @@ import PlayerPage from '@/pages/PlayerPage'
 import MatchNewPage from '@/pages/MatchNewPage'
 import UsersPage from '@/pages/UsersPage'
 import UserProfilePage from '@/pages/UserProfilePage'
+import PoolGate from '@/components/PoolGate'
 import PwaReloadPrompt from '@/components/PwaReloadPrompt'
 import { useWebMcp } from '@/webmcp/useWebMcp'
 import { usePushSync } from '@/lib/usePushSubscription'
@@ -22,7 +23,7 @@ import { usePushSync } from '@/lib/usePushSubscription'
 // The pages of a pool, used both under /pools/:poolId and, for the newest pool, without
 // a prefix.
 const poolRoutes = (
-  <>
+  <Route element={<PoolGate />}>
     <Route path="matches" element={<MatchesPage />} />
     <Route path="matches/new" element={<MatchNewPage />} />
     <Route path="matches/:id" element={<MatchPage />} />
@@ -30,7 +31,7 @@ const poolRoutes = (
     <Route path="ranking" element={<RankingPage />} />
     <Route path="ranking/virtual/:key" element={<VirtualPlayerPage />} />
     <Route path="users/:id" element={<UserProfilePage />} />
-  </>
+  </Route>
 )
 
 export default function App() {

@@ -79,7 +79,9 @@ fn refuses_inconsistent_history() {
     let password = import_with("new.sql", |text| text.replace("digest\t", "\\N\t"));
     assert!(password.contains("amy_b has no password"), "{password}");
     let odds = import_with("side.sql", |text| text.replace("2.1\t1.1", "2.1\t1.3"));
-    assert!(odds.contains("ranking differs"), "{odds}");
+    assert!(odds.contains("Szkocja – Niemcy"), "{odds}");
+    let start = import_with("side.sql", |text| text.replace("06-20 19:00", "06-20 20:00"));
+    assert!(start.contains("differs from the other pool"), "{start}");
     let column = import_with("old.sql", |text| text.replace("result_a", "score_a"));
     assert!(column.contains("no column result_a"), "{column}");
 }

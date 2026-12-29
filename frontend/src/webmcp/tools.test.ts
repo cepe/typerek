@@ -112,7 +112,7 @@ describe('place_bet', () => {
     expect(JSON.parse(result.content[0].text)).toEqual({ match_id: 7, result: 'win_a' })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['matches'] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['matches', '7'] })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['me'] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['ranking'] })
   })
 
   it('on 422 (match started) returns the server message and refreshes match caches', async () => {
@@ -127,7 +127,7 @@ describe('place_bet', () => {
     expect(result.content[0].text).toBe('Match already started')
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['matches'] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['matches', '7'] })
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['me'] })
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['ranking'] })
   })
 
   it('requires sign-in', async () => {

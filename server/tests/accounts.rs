@@ -123,13 +123,44 @@ async fn only_admins_manage_users() {
     let listed = app.get("/api/v1/users", &admin).await;
     let names: Vec<_> = listed.json.as_array().unwrap().iter().map(|u| &u["username"]).collect();
     assert_eq!(names, ["admin", "amy", "bob"]);
-    for fin in [true, false] {
+    // Without any bets, taking the confirmation back removes bob from the tournament.
+    for (fin, players) in [(json!(true), 3), (json!(null), 2), (json!(true), 3)] {
         let toggled = app.send(Method::PATCH, &format!("{user}/fin"), &admin, Value::Null).await;
         assert_eq!(toggled.json["fin"], fin);
+        assert_eq!(app.query("SELECT count(*) FROM participations"), players);
     }
     let deleted = app.send(Method::DELETE, &user, &admin, Value::Null).await;
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
     assert_eq!(app.get(&user, &admin).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn taking_back_a_confirmation_keeps_a_player_with_bets() {
+    let app = TestApp::new();
+    let (admin, amy) = (app.admin(), app.user("amy"));
+    app.answer(app.game(&Game::started()), &amy, "tie");
+    let path = format!("/api/v1/users/{}/fin", amy.id);
+    for fin in [true, false] {
+        let toggled = app.send(Method::PATCH, &path, &admin, Value::Null).await;
+        assert_eq!(toggled.json["fin"], fin);
+    }
+    assert_eq!(app.query("SELECT count(*) FROM answers"), 1);
+}
+
+#[tokio::test]
+async fn people_can_be_invited_before_there_is_a_tournament() {
+    let app = TestApp::new();
+    let admin = app.admin();
+    app.state.db.lock().execute_batch("DELETE FROM participations; DELETE FROM pools").unwrap();
+    let invited =
+        app.send(Method::POST, "/api/v1/users", &admin, json!({ "username": "newbie" })).await;
+    assert_eq!(invited.status, StatusCode::CREATED);
+    let users = app.get("/api/v1/users", &admin).await;
+    assert_eq!(
+        (&users.json[1]["username"], &users.json[1]["fin"]),
+        (&json!("newbie"), &json!(null))
+    );
+    assert_eq!(app.get("/api/v1/matches", &admin).await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

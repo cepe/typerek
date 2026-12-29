@@ -160,6 +160,7 @@ interface Props {
 
 export default function RankingBumpChart({ enabled }: Props) {
   const { data, isLoading, isError } = useRankingHistory(enabled)
+  const rewarded = useRanking().data?.rewarded_positions ?? 0
   const { user: me } = useAuth()
   const [highlightedIds, setHighlightedIds] = useState<Set<number>>(() =>
     me?.id != null ? new Set([me.id]) : new Set()
@@ -194,7 +195,6 @@ export default function RankingBumpChart({ enabled }: Props) {
   const totalUsers = series.length
   const lastIdx = matches.length - 1
   const finalRankMap = new Map(series.map((s) => [s.user.id, s.positions[lastIdx] ?? totalUsers]))
-  const rewarded = useRanking().data?.rewarded_positions ?? 0
   const chartWidth = Math.max(matches.length * COL_PX, 600)
   const desktopChartHeight = Math.min(
     DESKTOP_CHART_MAX_HEIGHT,

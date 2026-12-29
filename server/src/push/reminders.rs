@@ -69,9 +69,14 @@ fn remind_about(
             reminders::mark(conn, participant.id, game.id, hours)?;
         }
     }
+    // Someone may have bet in another pool of the same tournament.
+    let league = pool.name.as_ref().map(|name| format!(" (liga {name})")).unwrap_or_default();
     Notification {
         title: "Niewytypowany mecz",
-        body: &format!("{} – {} zaczyna się {when}, a nie masz typu!", game.team_a, game.team_b),
+        body: &format!(
+            "{} – {} zaczyna się {when}, a nie masz typu{league}!",
+            game.team_a, game.team_b
+        ),
         url: &match_url(pool, game),
     }
     .enqueue_for(conn, recipients.iter().map(|participant| participant.user_id))

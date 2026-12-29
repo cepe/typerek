@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 
 use super::{Bet, Odds, Points};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Match {
     pub id: i64,
     pub team_a: String,
@@ -16,6 +16,28 @@ pub struct Match {
 }
 
 impl Match {
+    /// The same match with its teams swapped.
+    #[must_use]
+    pub fn mirrored(&self) -> Self {
+        let odds = |bet: Bet| self.odds.get(bet.mirrored());
+        Self {
+            id: self.id,
+            team_a: self.team_b.clone(),
+            team_b: self.team_a.clone(),
+            start: self.start,
+            odds: Odds {
+                win_a: odds(Bet::WinA),
+                tie: odds(Bet::Tie),
+                win_b: odds(Bet::WinB),
+                win_tie_a: odds(Bet::WinTieA),
+                win_tie_b: odds(Bet::WinTieB),
+                not_tie: odds(Bet::NotTie),
+            },
+            result_a: self.result_b,
+            result_b: self.result_a,
+        }
+    }
+
     pub fn started(&self, now: DateTime<Utc>) -> bool {
         self.start < now
     }

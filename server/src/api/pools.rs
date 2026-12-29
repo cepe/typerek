@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +20,8 @@ use crate::store::{matches, pools, users};
 const TOURNAMENT: Field = Field { key: "tournament", label: "Turniej" };
 const NAME: Field = Field { key: "name", label: "Nazwa ligi" };
 const PODIUM: usize = 3;
+/// Longer than any break between matches of one tournament.
+const LONGEST_BREAK: TimeDelta = TimeDelta::days(10);
 
 #[derive(Serialize)]
 pub struct PoolSummary {
@@ -200,11 +203,19 @@ impl Totals {
     }
 }
 
+/// Whether the tournament is over. The schedule may still be missing the next stage, so
+/// some time has to pass without a match.
+fn completed(matches: &[Match], now: DateTime<Utc>) -> bool {
+    let over = |game: &Match| game.finished() && game.start + LONGEST_BREAK < now;
+    !matches.is_empty() && matches.iter().all(over)
+}
+
 /// The all-time table: most wins first, then podiums, then points.
 pub async fn hall_of_fame(
     State(app): State<AppState>,
     _: CurrentUser,
 ) -> ApiResult<Json<Vec<Totals>>> {
+    let now = Utc::now();
     let conn = app.db.lock();
     let mut totals: HashMap<i64, Totals> = users::all(&conn)?
         .into_iter()
@@ -212,7 +223,7 @@ pub async fn hall_of_fame(
         .collect();
     for pool in pools::all(&conn)? {
         let matches = matches::of_tournament(&conn, pool.tournament_id)?;
-        if matches.is_empty() || !matches.iter().all(Match::finished) {
+        if !completed(&matches, now) {
             continue;
         }
         for standing in current_standings(&conn, &pool)? {

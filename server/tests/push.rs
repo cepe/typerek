@@ -159,6 +159,17 @@ async fn only_participants_are_reminded() {
 }
 
 #[tokio::test]
+async fn a_player_of_two_pools_hears_about_a_result_once() {
+    let app = TestApp::new();
+    let (admin, amy) = (app.admin(), subscriber(&app, "amy").await);
+    let second = app.pool("Euro 2028", Some("friends"));
+    app.join(&second, &amy);
+    let path = format!("/api/v1/matches/{}", app.game(&Game::started()));
+    app.send(Method::PUT, path, &admin, json!({ "result_a": 1, "result_b": 0 })).await;
+    assert_eq!(app.query(QUEUED), 1);
+}
+
+#[tokio::test]
 async fn admins_send_reminders_on_demand() {
     let app = TestApp::new();
     let (admin, amy) = (app.admin(), subscriber(&app, "amy").await);

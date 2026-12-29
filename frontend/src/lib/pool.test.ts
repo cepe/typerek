@@ -2,18 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { poolScope, poolTitle } from './pool'
 
 describe('poolScope', () => {
-  it('leaves everything as is for the newest pool', () => {
-    const { path, api, key } = poolScope(undefined)
+  it('names the newest pool in requests but not in links', () => {
+    const { path, api, key } = poolScope('', '7')
     expect(path('/matches/3')).toBe('/matches/3')
-    expect(api('/ranking')).toBe('/ranking')
-    expect(key(['ranking'])).toEqual(['ranking'])
-  })
-
-  it('addresses a chosen pool', () => {
-    const { path, api, key } = poolScope('7')
-    expect(path('/matches/3')).toBe('/pools/7/matches/3')
     expect(api('/ranking')).toBe('/ranking?pool=7')
     expect(key(['ranking'])).toEqual(['ranking', { pool: '7' }])
+  })
+
+  it('keeps links within a chosen pool', () => {
+    expect(poolScope('/pools/7', '7').path('/matches/3')).toBe('/pools/7/matches/3')
   })
 })
 

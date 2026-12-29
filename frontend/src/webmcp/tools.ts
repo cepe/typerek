@@ -56,7 +56,7 @@ export function createTools(queryClient: QueryClient): ToolDescriptor[] {
     {
       name: 'get_ranking',
       description:
-        'Current leaderboard. Returns { entries, perfect_score }: entries lists position, user, points and prediction accuracy per player; perfect_score is the most points obtainable so far (a flawless tipster).',
+        'Current leaderboard. Returns { entries, rewarded_positions, perfect_score }: entries lists position, user, points and prediction accuracy per player; rewarded_positions is how many top places win a prize; perfect_score is the most points obtainable so far (a flawless tipster).',
       inputSchema: NO_INPUT,
       execute: () => authed(() => api.get('/ranking')),
     },
@@ -105,7 +105,7 @@ export function createTools(queryClient: QueryClient): ToolDescriptor[] {
           await Promise.all([
             queryClient.invalidateQueries({ queryKey: queryKeys.matches }),
             queryClient.invalidateQueries({ queryKey: queryKeys.match(match_id) }),
-            queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+            queryClient.invalidateQueries({ queryKey: queryKeys.ranking }),
           ])
           return ok(answer)
         } catch (error) {
@@ -123,7 +123,7 @@ export function createTools(queryClient: QueryClient): ToolDescriptor[] {
     },
     {
       name: 'get_me',
-      description: 'The signed-in user: username, current points and rank.',
+      description: 'The signed-in user: id, username and settings. For their points and position see get_ranking.',
       inputSchema: NO_INPUT,
       execute: () => authed(() => api.get('/me')),
     },
