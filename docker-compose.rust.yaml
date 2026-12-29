@@ -1,0 +1,26 @@
+# The Rust backend: docker compose -f docker-compose.rust.yaml up --build -d
+services:
+  typerek:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      args:
+        UID: "${UID:-1000}"
+        GID: "${GID:-1000}"
+        VITE_VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
+    environment:
+      SECRET_KEY_BASE: "${SECRET_KEY_BASE:?}"
+      REWARDED_POSITIONS: "${REWARDED_POSITIONS:-5}"
+      TYPEREK_DISCORD_URL: "${TYPEREK_DISCORD_URL:-}"
+      TYPEREK_ADMIN_USERNAME: "${TYPEREK_ADMIN_USERNAME:-}"
+      TYPEREK_ADMIN_PASSWORD: "${TYPEREK_ADMIN_PASSWORD:-}"
+      VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
+      VAPID_SUBJECT: "${VAPID_SUBJECT:-}"
+    ports:
+      - "${DOCKER_WEB_PORT_FORWARD:-127.0.0.1:8000}:8000"
+    restart: "${DOCKER_RESTART_POLICY:-unless-stopped}"
+    volumes:
+      - "data:/data"
+
+volumes:
+  data: {}

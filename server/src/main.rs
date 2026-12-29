@@ -17,6 +17,7 @@ Usage: typerek [COMMAND]
 Commands:
   serve             Run the web server (default)
   import-pg <DUMP>  Import a pg_dump of the Rails database into an empty database
+  backup <FILE>     Write a consistent copy of the database, also while serving
   create-admin      Create the account given by TYPEREK_ADMIN_USERNAME and
                     TYPEREK_ADMIN_PASSWORD
   vapid-keys        Generate a key pair for push notifications";
@@ -33,6 +34,7 @@ async fn main() -> Result<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] | ["serve"] => serve(app()?).await,
         ["import-pg", dump] => import_pg(Path::new(dump)),
+        ["backup", file] => backup(file),
         ["create-admin"] => create_admin(&*app()?).await,
         ["vapid-keys"] => {
             print_vapid_keys();
@@ -80,6 +82,13 @@ fn import_pg(dump: &Path) -> Result<()> {
     let db = Db::open(&config.database_path)?;
     let summary = import::pg_dump(&mut db.lock(), dump)?;
     println!("{summary}");
+    Ok(())
+}
+
+fn backup(file: &str) -> Result<()> {
+    let config = Config::from_env()?;
+    let db = Db::open(&config.database_path)?;
+    db.lock().execute("VACUUM INTO ?", [file])?;
     Ok(())
 }
 

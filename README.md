@@ -43,6 +43,46 @@ Run the backend alongside it (`docker compose up -d web`). Other scripts: `npm r
 (typecheck + production build), `npm run test` (Vitest), `npm run typecheck`,
 `npm run preview`.
 
+## Rust backend
+
+[`server/`](server/) is a drop-in replacement for the Rails backend: the same `/api/v1`
+contract and the same SPA, in one small container with an SQLite file instead of
+PostgreSQL. It runs instead of the `web` and `postgres` services:
+
+```bash
+export SECRET_KEY_BASE=...   # reuse the Rails value to keep everyone signed in
+docker compose -f docker-compose.rust.yaml build
+docker compose -f docker-compose.rust.yaml run --rm typerek create-admin   # new installation
+docker compose -f docker-compose.rust.yaml up -d
+```
+
+To move an existing installation, import a plain `pg_dump` instead of creating an admin.
+Accounts, passwords, bets and push subscriptions carry over; pending invitations have to
+be sent again.
+
+```bash
+docker compose exec postgres pg_dump -U postgres typerek_production > dump.sql
+docker compose -f docker-compose.rust.yaml run --rm -v "$PWD/dump.sql:/dump.sql:ro" \
+  typerek import-pg /dump.sql
+```
+
+Back up with `typerek backup /data/backup.sqlite3`, which is safe while the server runs.
+`typerek help` lists all commands.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SECRET_KEY_BASE` | required | Signs access and invitation tokens |
+| `PORT` | `8000` | Port to listen on |
+| `DATABASE_PATH` | `typerek.sqlite3` | SQLite file |
+| `PUBLIC_DIR` | `public` | The built SPA |
+| `REWARDED_POSITIONS` | `5` | Size of the prize zone |
+| `TYPEREK_DISCORD_URL` | unset | Invite shown to signed-in users |
+| `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | unset | Web Push; generate keys with `typerek vapid-keys` |
+
+For development, `cd server && SECRET_KEY_BASE=dev cargo run` serves the API on :8000 for
+the Vite dev server. Check changes with `cargo fmt`, `cargo clippy --all-targets` and
+`cargo test`.
+
 ## WebMCP (AI agents)
 
 The SPA registers [WebMCP](https://github.com/webmachinelearning/webmcp) tools on
