@@ -14,7 +14,7 @@ use super::matches::ProfileMatch;
 use super::validation::Field;
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
-use crate::domain::{Bet, InvalidUsername, Pool, User, Username};
+use crate::domain::{Bet, InvalidUsername, Player, Pool, User, Username};
 use crate::services::pools::{self, RoleChanges};
 use crate::services::{accounts, membership};
 use crate::store::{self, answers, matches, participations, pool_invitations, roles, users};
@@ -28,6 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/users/{id}/fin", patch(set_fin))
         .route("/users/{id}/invitation", post(invite).delete(withdraw))
         .route("/users/invite-players", post(invite_players))
+        .route("/users/invitation-links", post(invitation_links))
         .route("/users/{id}/roles", put(change_roles))
         .route("/users/{id}/resend-invitation", post(resend_invitation))
 }
@@ -305,6 +306,37 @@ async fn invite_players(
     let other = visible.find(|other| other.id == request.from).ok_or(ApiError::NotFound)?;
     let invited = membership::invite_players_of(&mut conn, &pool, &other, Utc::now())?;
     Ok(Json(Invited { invited }))
+}
+
+#[derive(Serialize)]
+pub struct InvitationLink {
+    user: Player,
+    url: String,
+}
+
+/// Links for everyone who was invited to the pool but cannot sign in to answer, as they
+/// have no password yet.
+async fn invitation_links(
+    State(app): State<AppState>,
+    Inviter { user: inviter, pool }: Inviter,
+    headers: HeaderMap,
+) -> ApiResult<Json<Vec<InvitationLink>>> {
+    let pool = pool.ok_or(ApiError::NotFound)?;
+    let users = accounts::invited_without_password(&app.db.lock(), &pool)?;
+    let base_url = base_url(&app.config, &headers);
+    let now = Utc::now();
+    let links = users
+        .into_iter()
+        .filter(|user| inviter.may_send_invitation_for(user))
+        .map(|user| {
+            let token = app.tokens.issue_invitation(&user, Some(pool.id), now)?;
+            Ok(InvitationLink {
+                url: format!("{base_url}/invitations/{token}"),
+                user: Player { id: user.id, username: user.username },
+            })
+        })
+        .collect::<ApiResult<_>>()?;
+    Ok(Json(links))
 }
 
 /// Roles left out of the request stay as they are.

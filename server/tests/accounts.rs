@@ -118,6 +118,7 @@ async fn only_admins_manage_users() {
         (Method::POST, format!("{user}/invitation")),
         (Method::DELETE, format!("{user}/invitation")),
         (Method::POST, "/api/v1/users/invite-players".to_owned()),
+        (Method::POST, "/api/v1/users/invitation-links".to_owned()),
         (Method::PUT, format!("{user}/roles")),
         (Method::POST, format!("{user}/resend-invitation")),
         (Method::DELETE, user.clone()),

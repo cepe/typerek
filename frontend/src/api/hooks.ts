@@ -8,6 +8,7 @@ import type {
   Career,
   InvitationCreated,
   InvitationInfo,
+  InvitationLink,
   Match,
   MatchDetail,
   MatchList,
@@ -275,6 +276,17 @@ export function useInvitePlayersOf() {
   return useMutation({
     mutationFn: (from: number) => api.post<{ invited: number }>(pool.api('/users/invite-players'), { from }),
     onSuccess: () => void invalidateParticipants(qc),
+  })
+}
+
+// Issues links for everyone invited to the pool in scope who has no password yet.
+export function useInvitationLinks() {
+  const qc = useQueryClient()
+  const pool = usePoolScope()
+  return useMutation({
+    mutationFn: () => api.post<InvitationLink[]>(pool.api('/users/invitation-links')),
+    // Some may have set a password in the meantime.
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.users }),
   })
 }
 

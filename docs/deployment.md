@@ -131,12 +131,13 @@ services.nginx = {
 };
 ```
 
-Sign in, add the new tournament under *Turnieje* and its matches under *Mecze*. Then invite
-people under *Zaproszenia*: everyone from a past edition at once, or one by one. Those who
-can sign in will see the invitation in the app, so tell them about it under *Powiadomienia*
-or elsewhere. The others need a link from the list, which works for 72 hours. Until they join,
-players get no reminders. The leagues of past editions need no invitations: whoever placed
-bets in one belongs to it.
+Sign in, add the new tournament under *Turnieje* and its matches under *Mecze*. Then
+invite people under *Zaproszenia*: everyone from a past edition at once, or one by one.
+Those who can sign in will see the invitation in the app, so tell them about it under
+*Powiadomienia* or elsewhere. The others need a link, which works for 72 hours: *Pokaż
+wszystkie linki* lists them all. Each sets one person's password, so send them privately.
+Until they join, players get no reminders. The leagues of past editions need no
+invitations: whoever placed bets in one belongs to it.
 
 ## Push notifications
 

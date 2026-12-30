@@ -27,6 +27,15 @@ pub fn invite(
     Ok(user)
 }
 
+/// The users who were invited to the pool but have no password to sign in with, in
+/// alphabetical order.
+pub fn invited_without_password(conn: &Connection, pool: &Pool) -> rusqlite::Result<Vec<User>> {
+    let invited = pool_invitations::of_pool(conn, pool.id)?;
+    let mut users = users::all(conn)?;
+    users.retain(|user| user.password_digest.is_none() && invited.contains(&user.id));
+    Ok(users)
+}
+
 /// Someone with a valid invitation.
 pub struct Invitee {
     pub user: User,

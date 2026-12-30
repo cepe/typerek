@@ -7,7 +7,7 @@ use chrono::{TimeDelta, Utc};
 use common::{Game, PASSWORD, Response, TestApp};
 use serde_json::{Value, json};
 use typerek::domain::User;
-use typerek::store::{Timestamp, users};
+use typerek::store::{Timestamp, pool_invitations, roles, users};
 
 async fn post(app: &TestApp, user: &User, path: String) -> Response {
     app.send(Method::POST, path, user, Value::Null).await
@@ -134,6 +134,46 @@ async fn everyone_from_the_previous_edition_can_be_invited_at_once() {
     assert_eq!(link["pool"]["id"], next.id);
     accept(&app, &link).await;
     assert_eq!(pool(&app, &app.reload(former.id), next.id).await, Some((true, false)));
+}
+
+#[tokio::test]
+async fn links_for_everyone_without_a_password_come_at_once() {
+    let app = TestApp::new();
+    let (admin, amy, bob) = (app.admin(), app.user("amy"), app.user("bob"));
+    let next = app.pool("World Cup 2030", None).id;
+    let invited = {
+        let conn = app.state.db.lock();
+        roles::set_inviter(&conn, next, amy.id, true).unwrap();
+        let [zoe, former, dormant] =
+            ["zoe", "former", "dormant"].map(|name| users::invite(&conn, name, None).unwrap());
+        users::make_admin(&conn, dormant.id).unwrap();
+        // Invited, but to the other league.
+        let stranger = users::invite(&conn, "stranger", None).unwrap();
+        pool_invitations::create(&conn, 1, stranger.id).unwrap();
+        for user in [&bob, &zoe, &former, &dormant] {
+            pool_invitations::create(&conn, next, user.id).unwrap();
+        }
+        [former, zoe]
+    };
+    let links = async |by| {
+        let path = format!("/api/v1/users/invitation-links?pool={next}");
+        post(&app, by, path).await.json.as_array().unwrap().clone()
+    };
+    let names = |links: &[Value]| -> Vec<String> {
+        links.iter().map(|link| link["user"]["username"].as_str().unwrap().to_owned()).collect()
+    };
+    // Bob has a password, and the stranger is invited elsewhere. Only an administrator may let
+    // someone into an administrator's account.
+    assert_eq!(names(&links(&admin).await), ["dormant", "former", "zoe"]);
+    let links_of_amy = links(&amy).await;
+    assert_eq!(names(&links_of_amy), ["former", "zoe"]);
+
+    for (link, user) in links_of_amy.iter().zip(&invited) {
+        let token = link["url"].as_str().unwrap().rsplit('/').next().unwrap();
+        assert_eq!(accept(&app, &json!({ "token": token })).await, user.id);
+        assert_eq!(pool(&app, &app.reload(user.id), next).await, Some((true, false)));
+    }
+    assert!(links(&amy).await.is_empty());
 }
 
 #[tokio::test]

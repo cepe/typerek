@@ -16,6 +16,7 @@ import {
 import { apiErrorMessage } from '@/api/client'
 import { ErrorBox, Loading } from '@/components/Status'
 import Alert from '@/components/Alert'
+import InvitationLinks from '@/components/InvitationLinks'
 import PoolLink from '@/components/PoolLink'
 import type { InvitationCreated, Pool, User } from '@/api/types'
 import { poolTitle, useCurrentPool } from '@/lib/pool'
@@ -102,7 +103,7 @@ function InvitePlayersOf({ pools, onError }: { pools: Pool[]; onError: (error: u
       </div>
       {invite.isSuccess && (
         <p role="status" className="mt-2 text-sm text-muted">
-          Nowe zaproszenia: {invite.data.invited}. Gracze zobaczą je po zalogowaniu, a osobom bez hasła wyślij link z listy.
+          Nowe zaproszenia: {invite.data.invited}. Gracze zobaczą je po zalogowaniu, a osobom bez hasła wyślij linki poniżej.
         </p>
       )}
     </div>
@@ -211,6 +212,10 @@ export default function UsersPage() {
   // The players of a tournament that is over make a good start for the next one.
   const others = pools?.filter((other) => other.id !== pool?.id && other.players > 0) ?? []
 
+  // Only administrators get links to the accounts of administrators.
+  const withoutPassword =
+    users?.filter((user) => user.invited && !user.active && (isAdmin || !user.admin)) ?? []
+
   if (pool && !pool.can_invite) return <Navigate to="/" replace />
 
   return (
@@ -297,6 +302,10 @@ export default function UsersPage() {
             </pre>
           </div>
         </section>
+      )}
+
+      {pool?.open && withoutPassword.length > 0 && (
+        <InvitationLinks key={pool.id} users={withoutPassword} onError={(err) => (err ? showError(err) : setError(null))} />
       )}
 
       <h2 className="mb-4 flex items-center gap-2">

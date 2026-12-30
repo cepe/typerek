@@ -222,6 +222,12 @@ export interface InvitationCreated {
   url: string
 }
 
+// A link for someone who was invited to a pool but has no password yet.
+export interface InvitationLink {
+  user: { id: number; username: string }
+  url: string
+}
+
 export interface RankingHistoryMatch {
   id: number
   team_a: string
