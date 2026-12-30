@@ -1,0 +1,34 @@
+# Checks every push and builds the binary that a server runs.
+on: [push]
+
+jobs:
+  check:
+    runs-on: docker # node:24-trixie
+    env:
+      RUST_VERSION: 1.96.1
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust and musl
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends musl-tools
+          curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y \
+            --profile minimal --default-toolchain "$RUST_VERSION" \
+            --component clippy,rustfmt --target x86_64-unknown-linux-musl
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: cargo fmt --check
+        working-directory: server
+      - run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: server
+      - run: cargo test --locked
+        working-directory: server
+      - run: npm ci && npm test
+        working-directory: frontend
+      - run: scripts/build-release.sh
+      - run: scripts/smoke-test.sh dist/typerek
+      - uses: forgejo/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: typerek
+          path: dist/typerek
+          retention-days: 7

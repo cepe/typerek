@@ -34,5 +34,9 @@ async fn serves_files_and_reports_missing_ones() {
 
 #[tokio::test]
 async fn reports_health() {
-    assert_eq!(get("/up").await.status, StatusCode::OK);
+    let app = TestApp::new();
+    let status = async || app.request(Method::GET, "/up", None, None).await.status;
+    assert_eq!(status().await, StatusCode::OK);
+    app.state.db.lock().execute_batch("ALTER TABLE tournaments RENAME TO gone").unwrap();
+    assert_eq!(status().await, StatusCode::SERVICE_UNAVAILABLE);
 }

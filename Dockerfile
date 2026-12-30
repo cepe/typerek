@@ -1,8 +1,5 @@
 FROM node:22-alpine AS frontend
 WORKDIR /frontend
-# Baked into the bundle so that browsers can subscribe to push notifications.
-ARG VITE_VAPID_PUBLIC_KEY=""
-ENV VITE_VAPID_PUBLIC_KEY=${VITE_VAPID_PUBLIC_KEY}
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
@@ -12,6 +9,8 @@ FROM rust:1-alpine AS backend
 RUN apk add --no-cache build-base cmake
 WORKDIR /server
 COPY server/ ./
+# The binary contains it.
+COPY --from=frontend /frontend/dist /frontend/dist
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/server/target \
     cargo build --release --locked && cp target/release/typerek /typerek
@@ -21,8 +20,7 @@ ARG UID=1000
 ARG GID=1000
 RUN install -d -o ${UID} -g ${GID} /data
 COPY --from=backend /typerek /usr/local/bin/typerek
-COPY --from=frontend /frontend/dist /public
-ENV DATABASE_PATH=/data/typerek.sqlite3 PUBLIC_DIR=/public PORT=8000
+ENV DATABASE_PATH=/data/typerek.sqlite3 LISTEN_ADDRESS=0.0.0.0 PORT=8000
 USER ${UID}:${GID}
 VOLUME /data
 EXPOSE 8000

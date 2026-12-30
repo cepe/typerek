@@ -1,4 +1,5 @@
 use std::env;
+use std::net::SocketAddr;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -11,7 +12,7 @@ use typerek::auth::Passwords;
 use typerek::config::{self, Config};
 use typerek::domain::{NewPassword, Username};
 use typerek::services::accounts;
-use typerek::store::Db;
+use typerek::store::{self, Db};
 use typerek::{api, import, push};
 
 const USAGE: &str = "\
@@ -23,7 +24,7 @@ Commands:
   backup <FILE>      Write a consistent copy of the database, also while serving
   create-admin       Create the account given by TYPEREK_ADMIN_USERNAME and
                      TYPEREK_ADMIN_PASSWORD
-  vapid-keys         Generate a key pair for push notifications";
+  vapid-key          Generate a key for push notifications";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -37,10 +38,10 @@ async fn main() -> Result<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] | ["serve"] => serve(app()?).await,
         ["import", manifest] => import(Path::new(manifest)),
-        ["backup", file] => backup(file),
+        ["backup", file] => store::backup(&config::database_path()?, file),
         ["create-admin"] => create_admin().await,
-        ["vapid-keys"] => {
-            print_vapid_keys();
+        ["vapid-key"] => {
+            println!("VAPID_PRIVATE_KEY={}", push::generate_key());
             Ok(())
         }
         ["help" | "--help" | "-h"] => {
@@ -62,13 +63,14 @@ fn passwords() -> Result<Passwords> {
 }
 
 async fn serve(app: AppState) -> Result<()> {
-    let listener = TcpListener::bind(("0.0.0.0", app.config.port)).await?;
+    let listener = TcpListener::bind((app.config.listen_address, app.config.port)).await?;
     tracing::info!("listening on {}", listener.local_addr()?);
 
     tokio::spawn(push::run_schedule(app.clone()));
     let (stop, stopped) = oneshot::channel();
     let mut worker = tokio::spawn(push::run_worker(app.clone(), stopped));
-    let server = axum::serve(listener, api::router(app)).with_graceful_shutdown(shutdown());
+    let router = api::router(app).into_make_service_with_connect_info::<SocketAddr>();
+    let server = axum::serve(listener, router).with_graceful_shutdown(shutdown());
     tokio::select! {
         result = server => result?,
         // The worker only ever stops by itself because it cannot be configured.
@@ -96,11 +98,6 @@ fn import(manifest: &Path) -> Result<()> {
     Ok(())
 }
 
-fn backup(file: &str) -> Result<()> {
-    let db = Db::open_existing(&config::database_path()?)?;
-    db.backup(file)
-}
-
 async fn create_admin() -> Result<()> {
     let username =
         config::optional("TYPEREK_ADMIN_USERNAME").context("TYPEREK_ADMIN_USERNAME must be set")?;
@@ -113,9 +110,4 @@ async fn create_admin() -> Result<()> {
     accounts::create_admin(&mut db.lock(), &username, &digest).context("cannot create the user")?;
     println!("Created admin {}", username.as_str());
     Ok(())
-}
-
-fn print_vapid_keys() {
-    let (public, private) = push::generate_keys();
-    println!("VAPID_PUBLIC_KEY={public}\nVAPID_PRIVATE_KEY={private}");
 }

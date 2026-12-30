@@ -1,4 +1,9 @@
-use axum::extract::{FromRequest, FromRequestParts, OptionalFromRequestParts, Path, Query};
+use std::net::{IpAddr, SocketAddr};
+
+use anyhow::anyhow;
+use axum::extract::{
+    ConnectInfo, FromRequest, FromRequestParts, OptionalFromRequestParts, Path, Query,
+};
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
@@ -19,6 +24,27 @@ pub struct Json<T>(pub T);
 impl<T: Serialize> IntoResponse for Json<T> {
     fn into_response(self) -> Response {
         axum::Json(self.0).into_response()
+    }
+}
+
+/// The address of the client, as seen through the reverse proxy.
+pub struct ClientAddress(pub IpAddr);
+
+impl FromRequestParts<AppState> for ClientAddress {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
+        let ConnectInfo(peer) = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .ok_or_else(|| anyhow!("the server does not know who it is connected to"))?;
+        let peer = peer.ip().to_canonical();
+        // Anyone can send the header. The proxy adds the address it sees at the end.
+        let forwarded = (app.config.trust_forwarded_for || peer.is_loopback())
+            .then(|| parts.headers.get_all("x-forwarded-for").iter().next_back())
+            .flatten()
+            .and_then(|header| header.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
+        Ok(Self(forwarded.unwrap_or(peer)))
     }
 }
 

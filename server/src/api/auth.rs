@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -5,7 +7,7 @@ use axum::routing::post;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use super::extract::{CurrentUser, Json};
+use super::extract::{ClientAddress, CurrentUser, Json};
 use super::me::CurrentUserView;
 use super::{ApiError, ApiResult};
 use crate::app::{App, AppState};
@@ -40,12 +42,17 @@ pub struct Credentials {
 
 async fn login(
     State(app): State<AppState>,
+    ClientAddress(client): ClientAddress,
     Json(credentials): Json<Credentials>,
 ) -> ApiResult<Json<Session>> {
+    if !app.login_throttle.attempt(client, Instant::now()) {
+        return Err(ApiError::TooManyAttempts);
+    }
     let user = users::find_by_username(&app.db.lock(), credentials.username.trim())?;
     let digest = user.as_ref().and_then(|user| user.password_digest.clone());
     let verified = app.passwords.verify(credentials.password, digest).await?;
     let user = user.filter(|_| verified).ok_or(ApiError::InvalidCredentials)?;
+    app.login_throttle.succeeded(client);
     Ok(Json(Session::start(&app, user)?))
 }
 

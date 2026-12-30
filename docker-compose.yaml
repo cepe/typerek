@@ -5,10 +5,11 @@ services:
       args:
         UID: "${UID:-1000}"
         GID: "${GID:-1000}"
-        VITE_VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
     environment:
       SECRET_KEY_BASE: "${SECRET_KEY_BASE:?set it in .env}"
       PUBLIC_URL: "${PUBLIC_URL:-}"
+      # The reverse proxy connects from outside the container.
+      TRUST_FORWARDED_FOR: "${TRUST_FORWARDED_FOR:-true}"
       TYPEREK_DISCORD_URL: "${TYPEREK_DISCORD_URL:-}"
       VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
       VAPID_SUBJECT: "${VAPID_SUBJECT:-}"

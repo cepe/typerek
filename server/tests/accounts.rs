@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::net::Ipv4Addr;
+
 use axum::http::{Method, StatusCode};
 use chrono::{TimeDelta, Utc};
 use common::{Game, PASSWORD, TestApp};
@@ -273,4 +275,34 @@ async fn nobody_is_added_to_a_tournament_that_is_over() {
         .unwrap();
     assert_eq!(accept("late").await, Value::Null);
     assert_eq!((&pool().await["players"], &pool().await["open"]), (&json!(2), &json!(false)));
+}
+
+#[tokio::test]
+async fn limits_wrong_passwords_from_one_address() {
+    let app = TestApp::new();
+    app.user("amy");
+    let login = async |peer: Ipv4Addr, forwarded_for: &str, password: &str| {
+        let body = json!({ "username": "amy", "password": password });
+        let headers = [("x-forwarded-for", forwarded_for)];
+        let path = "/api/v1/auth/login";
+        app.request_from(peer, &headers, Method::POST, path, None, Some(body)).await
+    };
+    let (proxy, stranger) = (Ipv4Addr::LOCALHOST, Ipv4Addr::new(192, 0, 2, 9));
+    let exhaust = async |peer, spoofed: &dyn Fn(i32) -> String| {
+        for attempt in 0..20 {
+            let refused = login(peer, &spoofed(attempt), "wrong").await;
+            assert_eq!(refused.error(), "invalid_credentials");
+        }
+    };
+
+    // Through the proxy, only the address that it has added itself counts.
+    exhaust(proxy, &|attempt| format!("10.0.0.{attempt}, 192.0.2.1")).await;
+    let refused = login(proxy, "192.0.2.1", PASSWORD).await;
+    assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(refused.error(), "too_many_attempts");
+    assert_eq!(login(proxy, "192.0.2.2", PASSWORD).await.status, StatusCode::OK);
+
+    // Someone who connects directly cannot pretend to be a proxy.
+    exhaust(stranger, &|attempt| format!("10.0.0.{attempt}")).await;
+    assert_eq!(login(stranger, "10.0.0.99", PASSWORD).await.error(), "too_many_attempts");
 }

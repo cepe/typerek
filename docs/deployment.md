@@ -1,7 +1,9 @@
 # Deployment
 
-The app runs as one container that listens on `127.0.0.1:8000` and keeps everything in the
-Docker volume `data`. A reverse proxy in front of it terminates TLS.
+The app is one program with the frontend inside and an SQLite file next to it. A reverse
+proxy in front of it terminates TLS. This page runs it with Docker Compose, where it listens
+on `127.0.0.1:8000` and keeps everything in the volume `data`. See [below](#without-docker)
+for running the program itself.
 
 ## 1. Configure
 
@@ -17,7 +19,7 @@ Edit `.env`:
 - `SECRET_KEY_BASE`: the output of `openssl rand -hex 32`.
 - `PUBLIC_URL`: the public address, such as `https://typerek.example.com`.
 - `UID` and `GID`: the output of `id -u` and `id -g`.
-- The `VAPID_*` keys, if you want [push notifications](#push-notifications).
+- `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`, if you want [push notifications](#push-notifications).
 
 If the old Rails version still runs on this server, take a last dump of its database and
 stop it before switching to this version. In its directory:
@@ -112,24 +114,19 @@ docker compose ps           # "healthy" after a minute
 Then point the reverse proxy at `http://127.0.0.1:8000`. On NixOS:
 
 ```nix
-services.nginx = {
-  # Slows down guessing of passwords.
-  appendHttpConfig = "limit_req_zone $binary_remote_addr zone=typerek_login:1m rate=10r/m;";
-  virtualHosts."typerek.example.com" = {
-    enableACME = true;
-    forceSSL = true;
-    locations."/" = {
-      proxyPass = "http://127.0.0.1:8000";
-      recommendedProxySettings = true;
-    };
-    locations."= /api/v1/auth/login" = {
-      proxyPass = "http://127.0.0.1:8000";
-      recommendedProxySettings = true;
-      extraConfig = "limit_req zone=typerek_login burst=10 nodelay;";
-    };
+services.nginx.virtualHosts."typerek.example.com" = {
+  enableACME = true;
+  forceSSL = true;
+  locations."/" = {
+    proxyPass = "http://127.0.0.1:8000";
+    recommendedProxySettings = true;
   };
 };
 ```
+
+The proxy has to add the client's address to `X-Forwarded-For`, or replace the header, as
+nginx does with these settings and Caddy by default. The server counts wrong passwords by that
+address: after 20 it refuses to sign anyone in from there, for up to 10 minutes.
 
 Sign in, add the new tournament under *Turnieje* and its matches under *Mecze*. Then
 invite people under *Zaproszenia*: everyone from a past edition at once, or one by one.
@@ -142,12 +139,12 @@ invitations: whoever placed bets in one belongs to it.
 ## Push notifications
 
 ```bash
-docker compose run --rm typerek vapid-keys
+docker compose run --rm typerek vapid-key
 ```
 
-Put both keys in `.env`, along with `VAPID_SUBJECT=mailto:you@example.com`. The public key
-is built into the frontend, so rebuild: `docker compose up --build -d`. Keep the keys:
-after a change every player has to turn notifications on again.
+Put the key in `.env`, along with `VAPID_SUBJECT=mailto:you@example.com`, and start the app
+again with `docker compose up -d`. Keep the key: after a change
+players get no notifications until they open the app again.
 
 ## Backups
 
@@ -199,10 +196,37 @@ commands.
 | `SECRET_KEY_BASE` | required | Signs access and invitation tokens |
 | `PUBLIC_URL` | from the request | Address used in invitation links |
 | `TYPEREK_DISCORD_URL` | unset | Invite shown to signed-in users |
-| `VAPID_PUBLIC_KEY` | unset | Web Push key built into the frontend |
-| `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | unset | Web Push on the server |
+| `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | unset | Web Push; off without the key |
 | `DOCKER_WEB_PORT_FORWARD` | `127.0.0.1:8000` | Published address |
+| `TRUST_FORWARDED_FOR` | `true` | Take the address of a client from `X-Forwarded-For`; set to `false` if the published address can be reached without the proxy |
 | `UID`, `GID` | `1000` | Owner of the database, set when building; keep them after the first start |
 
-Outside Docker, the server also reads `PORT` (`8000`), `DATABASE_PATH`
-(`typerek.sqlite3`) and `PUBLIC_DIR` (`public`, the built frontend).
+## Without Docker
+
+`scripts/build-release.sh` builds `dist/typerek`, a static binary for x86-64 Linux that needs
+no other files, except the CA certificates of the system for push notifications. CI builds and
+tests the same one. `typerek help` lists its commands; on their own they work like above,
+for example:
+
+```bash
+export DATABASE_PATH=/var/lib/typerek/typerek.sqlite3
+typerek import /path/to/history/history.json
+umask 077                               # a copy contains password hashes
+typerek backup /path/to/copy.sqlite3    # a new file; also while the server runs
+```
+
+`backup` never changes the database, not even its schema. So a copy made before an update,
+with either version, is what the previous version needs to go back.
+
+The server reads the same settings, except those of Docker, and these:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LISTEN_ADDRESS`, `PORT` | `127.0.0.1`, `8000` | Where the server listens |
+| `DATABASE_PATH` | `typerek.sqlite3` | The database; its directory must be writable |
+| `TRUST_FORWARDED_FOR` | `false` | Believe `X-Forwarded-For` from any address, not only from this machine |
+| `PUBLIC_DIR` | unset | A built frontend to serve instead of the one inside |
+| `RUST_LOG` | `info` | What to log |
+
+`GET /up` responds with 200 as long as the server can read its database, and with 503
+otherwise.

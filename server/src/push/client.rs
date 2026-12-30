@@ -35,11 +35,9 @@ pub struct PushClient {
 
 impl PushClient {
     pub fn new(vapid: &Vapid) -> anyhow::Result<Self> {
-        let key = decode(&vapid.private_key).context("VAPID_PRIVATE_KEY is not base64url")?;
         Ok(Self {
             http: reqwest::Client::builder().timeout(TIMEOUT).redirect(Policy::none()).build()?,
-            key_pair: ES256KeyPair::from_bytes(&key)
-                .map_err(|e| anyhow!("VAPID_PRIVATE_KEY is not a P-256 key: {e}"))?,
+            key_pair: key_pair(vapid)?,
             subject: vapid.subject.clone(),
         })
     }
@@ -69,11 +67,20 @@ impl PushClient {
     }
 }
 
-/// Generates a VAPID key pair as base64url `(public, private)`.
-pub fn generate_keys() -> (String, String) {
-    let pair = ES256KeyPair::generate();
-    let public = pair.public_key().public_key().to_bytes_uncompressed();
-    (BASE64_URL_SAFE_NO_PAD.encode(public), BASE64_URL_SAFE_NO_PAD.encode(pair.to_bytes()))
+/// Generates a VAPID private key as base64url.
+pub fn generate_key() -> String {
+    BASE64_URL_SAFE_NO_PAD.encode(ES256KeyPair::generate().to_bytes())
+}
+
+/// The public half of the key as base64url, the way browsers take it.
+pub fn public_key(vapid: &Vapid) -> anyhow::Result<String> {
+    let public = key_pair(vapid)?.public_key().public_key().to_bytes_uncompressed();
+    Ok(BASE64_URL_SAFE_NO_PAD.encode(public))
+}
+
+fn key_pair(vapid: &Vapid) -> anyhow::Result<ES256KeyPair> {
+    let key = decode(&vapid.private_key).context("VAPID_PRIVATE_KEY is not base64url")?;
+    ES256KeyPair::from_bytes(&key).map_err(|e| anyhow!("VAPID_PRIVATE_KEY is not a P-256 key: {e}"))
 }
 
 fn decode(text: &str) -> Result<Vec<u8>, base64::DecodeError> {

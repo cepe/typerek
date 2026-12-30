@@ -103,6 +103,8 @@ export interface CurrentUser {
   admin: boolean
   // Community Discord invite, served only to signed-in users; null when unset.
   discord_url: string | null
+  // For subscribing to push notifications; null when the server has them disabled.
+  vapid_public_key: string | null
   settings: UserSettings
 }
 

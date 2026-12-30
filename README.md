@@ -2,10 +2,10 @@
 
 Predict the outcomes of football-championship matches with your friends.
 
-One small container with an SQLite file: a Rust server that exposes a JSON API under
-`/api/v1` and serves the React app from the same origin. It keeps every edition of the
-game. Each tournament has its own matches, bets and ranking, and the player's newest one is
-shown by default.
+One small program with an SQLite file: a Rust server that exposes a JSON API under `/api/v1`
+and serves the React app, which is built into it, from the same origin. It keeps every
+edition of the game. Each tournament has its own matches, bets and ranking, and the player's
+newest one is shown by default.
 
 ## Quick start
 

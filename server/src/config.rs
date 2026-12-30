@@ -1,4 +1,5 @@
 use std::env;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -7,10 +8,14 @@ use anyhow::{Context, Result, anyhow};
 /// Settings read from the environment.
 #[derive(Clone, Debug)]
 pub struct Config {
+    /// Only this machine can connect by default, as a reverse proxy should be in front.
+    pub listen_address: IpAddr,
     pub port: u16,
+    /// Whether to believe `X-Forwarded-For` from any address, not only from this machine.
+    pub trust_forwarded_for: bool,
     pub database_path: PathBuf,
-    /// Directory with the built SPA.
-    pub public_dir: PathBuf,
+    /// Directory with a built SPA to serve instead of the one in the binary.
+    pub public_dir: Option<PathBuf>,
     /// Signs access and invitation tokens.
     pub secret: String,
     /// The address users open, for links in invitations; by default it is taken from the
@@ -32,9 +37,11 @@ pub struct Vapid {
 impl Config {
     pub fn from_env() -> Result<Self> {
         Ok(Self {
+            listen_address: parsed("LISTEN_ADDRESS", Ipv4Addr::LOCALHOST.into())?,
             port: parsed("PORT", 8000)?,
+            trust_forwarded_for: parsed("TRUST_FORWARDED_FOR", false)?,
             database_path: database_path()?,
-            public_dir: parsed("PUBLIC_DIR", "public".into())?,
+            public_dir: optional("PUBLIC_DIR").map(Into::into),
             secret: optional("SECRET_KEY_BASE").context("SECRET_KEY_BASE must be set")?,
             public_url: optional("PUBLIC_URL"),
             discord_url: optional("TYPEREK_DISCORD_URL"),

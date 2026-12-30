@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result, ensure};
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 pub use timestamp::Timestamp;
 
@@ -75,12 +75,6 @@ impl Db {
         Self::prepare(conn)
     }
 
-    /// Opens a database that must exist already.
-    pub fn open_existing(path: &Path) -> Result<Self> {
-        ensure!(path.exists(), "there is no database at {}", path.display());
-        Self::open(path)
-    }
-
     pub fn open_in_memory() -> Result<Self> {
         Self::prepare(Connection::open_in_memory()?)
     }
@@ -119,11 +113,20 @@ impl Db {
         self.revisions.clone()
     }
 
-    /// Writes a consistent copy of the database to a new file.
-    pub fn backup(&self, file: &str) -> Result<()> {
-        self.lock().execute("VACUUM INTO ?", [file])?;
-        Ok(())
+    /// Fails if the database cannot be read.
+    pub fn check(&self) -> rusqlite::Result<()> {
+        self.lock().query_row("SELECT count(*) FROM tournaments", [], |_| Ok(()))
     }
+}
+
+/// Writes a consistent copy of a database to a new file, also while a server uses it. The
+/// schema stays as it is, so a copy made before an update suits the previous version.
+pub fn backup(path: &Path, file: &str) -> Result<()> {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .with_context(|| format!("cannot open database {}", path.display()))?;
+    conn.execute_batch("PRAGMA busy_timeout = 5000;")?;
+    conn.execute("VACUUM INTO ?", [file])?;
+    Ok(())
 }
 
 /// Applies the migrations this database has not seen yet; `user_version` counts them.
@@ -169,16 +172,53 @@ mod tests {
         assert!(conn.prepare("SELECT 1 FROM a").unwrap().exists([]).unwrap());
     }
 
-    /// Two connections to one database file, as if held by two processes.
-    fn with_two_connections(test: impl FnOnce(&Db, &Db)) {
+    fn in_new_directory(test: impl FnOnce(&Path)) {
         static COUNT: AtomicU64 = AtomicU64::new(0);
         let name =
             format!("typerek-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
         let dir = std::env::temp_dir().join(name);
         std::fs::create_dir(&dir).unwrap();
-        let path = dir.join("test.sqlite3");
-        test(&Db::open(&path).unwrap(), &Db::open(&path).unwrap());
+        test(&dir);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Two connections to one database file, as if held by two processes.
+    fn with_two_connections(test: impl FnOnce(&Db, &Db)) {
+        in_new_directory(|dir| {
+            let path = dir.join("test.sqlite3");
+            test(&Db::open(&path).unwrap(), &Db::open(&path).unwrap());
+        });
+    }
+
+    #[test]
+    fn a_backup_keeps_the_schema_of_an_older_version() {
+        in_new_directory(|dir| {
+            let path = dir.join("test.sqlite3");
+            let version = |conn: &Connection| {
+                conn.query_row::<u32, _, _>("PRAGMA user_version", [], |row| row.get(0)).unwrap()
+            };
+            {
+                let mut conn = Connection::open(&path).unwrap();
+                conn.execute_batch("PRAGMA journal_mode = WAL;").unwrap();
+                migrate(&mut conn, &MIGRATIONS[..1]).unwrap();
+                conn.execute(CHANGE, []).unwrap();
+                // While the older version runs, and after it has stopped.
+                backup(&path, dir.join("running").to_str().unwrap()).unwrap();
+            }
+            backup(&path, dir.join("stopped").to_str().unwrap()).unwrap();
+            assert!(backup(&path, dir.join("stopped").to_str().unwrap()).is_err());
+            assert!(backup(&dir.join("missing"), dir.join("x").to_str().unwrap()).is_err());
+            assert_eq!(version(&Connection::open(&path).unwrap()), 1);
+            for copy in ["running", "stopped"] {
+                let copy = dir.join(copy);
+                assert_eq!(version(&Connection::open(&copy).unwrap()), 1);
+                // It is complete, and the current version can take over from it.
+                let db = Db::open(&copy).unwrap();
+                assert_eq!(version(&db.lock()) as usize, MIGRATIONS.len());
+                let count = "SELECT count(*) FROM tournaments";
+                assert_eq!(db.lock().query_row::<i64, _, _>(count, [], |r| r.get(0)).unwrap(), 1);
+            }
+        });
     }
 
     const CHANGE: &str = "INSERT INTO tournaments (name) VALUES ('x')";

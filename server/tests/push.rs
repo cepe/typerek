@@ -325,7 +325,7 @@ async fn discards_messages_without_vapid_keys() {
 }
 
 fn app_with_vapid() -> TestApp {
-    let (_, private_key) = push::generate_keys();
+    let private_key = push::generate_key();
     TestApp::with_vapid(Some(Vapid { private_key, subject: "mailto:a@b.c".into() }))
 }
 
@@ -375,4 +375,18 @@ async fn delivers_encrypted_messages_and_forgets_expired_devices() {
     let message = web_push_native::decrypt(body.to_vec(), &key, &AUTH).unwrap();
     let message: Value = serde_json::from_slice(&message).unwrap();
     assert_eq!(message, json!({ "title": "Cześć", "body": "Test", "url": "/" }));
+}
+
+#[tokio::test]
+async fn tells_signed_in_users_the_key_to_subscribe_with() {
+    let app = app_with_vapid();
+    let key = app.get("/api/v1/me", &app.user("amy")).await.json["vapid_public_key"].clone();
+    let key = BASE64_URL_SAFE_NO_PAD.decode(key.as_str().unwrap()).unwrap();
+    let private = app.state.config.vapid.as_ref().unwrap().private_key.as_str();
+    let private = SecretKey::from_slice(&BASE64_URL_SAFE_NO_PAD.decode(private).unwrap()).unwrap();
+    assert_eq!(key, private.public_key().to_sec1_point(false).as_bytes());
+
+    let app = TestApp::new();
+    let me = app.get("/api/v1/me", &app.user("amy")).await.json;
+    assert_eq!(me["vapid_public_key"], json!(null));
 }

@@ -17,7 +17,8 @@ mod ranking;
 mod users;
 
 use axum::Router;
-use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
+use axum::extract::{DefaultBodyLimit, MatchedPath, Request, State};
+use axum::http::StatusCode;
 use axum::middleware::from_fn;
 use axum::routing::get;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
@@ -32,9 +33,9 @@ const MAX_BODY: usize = 16 * 1024;
 
 pub fn router(app: AppState) -> Router {
     Router::new()
-        .route("/up", get(|| async { "OK" }))
+        .route("/up", get(health))
         .nest("/api/v1", api())
-        .fallback_service(spa::service(&app.config.public_dir))
+        .fallback_service(spa::service(app.config.public_dir.as_deref()))
         .layer(from_fn(headers::set))
         .layer(
             TraceLayer::new_for_http()
@@ -43,6 +44,14 @@ pub fn router(app: AppState) -> Router {
                 .on_eos(()),
         )
         .with_state(app)
+}
+
+/// Whether the server works, which it does not without its database.
+async fn health(State(app): State<AppState>) -> Result<&'static str, StatusCode> {
+    app.db.check().map(|()| "OK").map_err(|error| {
+        tracing::error!(error = format!("{error:#}"), "cannot read the database");
+        StatusCode::SERVICE_UNAVAILABLE
+    })
 }
 
 fn api() -> Router<AppState> {

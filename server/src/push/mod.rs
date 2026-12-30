@@ -5,6 +5,6 @@ mod client;
 mod timer;
 mod worker;
 
-pub use client::generate_keys;
+pub use client::{generate_key, public_key};
 pub use timer::run_schedule;
 pub use worker::run_worker;

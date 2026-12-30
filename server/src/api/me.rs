@@ -24,6 +24,8 @@ pub struct CurrentUserView {
     username: String,
     admin: bool,
     discord_url: Option<String>,
+    /// For subscribing to push notifications; `null` when they are disabled.
+    vapid_public_key: Option<String>,
     settings: Settings,
 }
 
@@ -34,6 +36,7 @@ impl CurrentUserView {
             username: user.username,
             admin: user.admin,
             discord_url: app.config.discord_url.clone(),
+            vapid_public_key: app.vapid_public_key.clone(),
             settings: user.settings,
         }
     }

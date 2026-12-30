@@ -1,8 +1,11 @@
 //! A Typerek instance on an in-memory database, driven through its HTTP interface.
 #![allow(dead_code, reason = "each test binary uses a different subset")]
 
+use std::net::{Ipv4Addr, SocketAddr};
+
 use axum::Router;
 use axum::body::{Body, to_bytes};
+use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use chrono::{TimeDelta, Utc};
 use rusqlite::params;
@@ -68,9 +71,11 @@ impl TestApp {
 
     pub fn with_vapid(vapid: Option<Vapid>) -> Self {
         let config = Config {
+            listen_address: Ipv4Addr::LOCALHOST.into(),
             port: 0,
+            trust_forwarded_for: false,
             database_path: ":memory:".into(),
-            public_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/public").into(),
+            public_dir: Some(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/public").into()),
             secret: "test-secret".into(),
             public_url: None,
             discord_url: None,
@@ -191,7 +196,23 @@ impl TestApp {
         token: Option<&str>,
         body: Option<Value>,
     ) -> Response {
+        self.request_from(Ipv4Addr::LOCALHOST, &[], method, path, token, body).await
+    }
+
+    /// A request that comes from another machine, or with additional headers.
+    pub async fn request_from(
+        &self,
+        peer: Ipv4Addr,
+        headers: &[(&str, &str)],
+        method: Method,
+        path: impl AsRef<str>,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> Response {
         let mut request = Request::builder().method(method).uri(path.as_ref());
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
         if let Some(token) = token {
             request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
         }
@@ -201,7 +222,9 @@ impl TestApp {
                 .body(Body::from(json.to_string())),
             None => request.body(Body::empty()),
         };
-        let response = self.router.clone().oneshot(request.unwrap()).await.unwrap();
+        let mut request = request.unwrap();
+        request.extensions_mut().insert(ConnectInfo(SocketAddr::from((peer, 1234))));
+        let response = self.router.clone().oneshot(request).await.unwrap();
         let (parts, body) = response.into_parts();
         let bytes = to_bytes(body, usize::MAX).await.unwrap();
         Response {

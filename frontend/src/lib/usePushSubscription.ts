@@ -2,19 +2,14 @@ import { useCallback, useEffect } from 'react'
 import api from '@/api/client'
 import { useAuth } from '@/auth/AuthContext'
 
-// Public VAPID key (URL-safe base64), injected at build time. Without it the browser
-// can't subscribe, so push simply stays unavailable.
-const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
-
 // Whether this browser can do Web Push at all. On iOS this is only true for a PWA
 // added to the home screen (iOS 16.4+), not a regular Safari tab.
-export function pushSupported(): boolean {
+function browserSupportsPush(): boolean {
   return (
     typeof navigator !== 'undefined' &&
     'serviceWorker' in navigator &&
     'PushManager' in window &&
-    'Notification' in window &&
-    !!VAPID_PUBLIC_KEY
+    'Notification' in window
   )
 }
 
@@ -29,76 +24,94 @@ function urlBase64ToBytes(base64String: string): BufferSource {
   return output
 }
 
+// Whether the subscription was made with the server's current key. If not, the browser's
+// push service rejects everything the server sends to it.
+export function usesKey(subscription: PushSubscription, publicKey: string): boolean {
+  const used = subscription.options.applicationServerKey
+  if (!used) return false
+  const current = new Uint8Array(urlBase64ToBytes(publicKey) as ArrayBuffer)
+  const bytes = new Uint8Array(used)
+  return bytes.length === current.length && bytes.every((byte, i) => byte === current[i])
+}
+
+// Forgets the subscription both on the backend and in the browser.
+async function drop(subscription: PushSubscription): Promise<void> {
+  await api.delete('/push/subscriptions', { endpoint: subscription.endpoint }).catch(() => undefined)
+  await subscription.unsubscribe().catch(() => undefined)
+}
+
+// Subscribes this device, unless it is already, and registers it with the backend.
+async function register(registration: ServiceWorkerRegistration, publicKey: string): Promise<void> {
+  let subscription = await registration.pushManager.getSubscription()
+  if (subscription && !usesKey(subscription, publicKey)) {
+    await drop(subscription)
+    subscription = null
+  }
+  subscription ??= await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToBytes(publicKey),
+  })
+  await api.post('/push/subscriptions', {
+    subscription: subscription.toJSON(),
+    user_agent: navigator.userAgent,
+  })
+}
+
 export function usePushSubscription() {
+  // Without the server's key the browser can't subscribe, so push stays unavailable.
+  const publicKey = useAuth().user?.vapid_public_key
+  const supported = browserSupportsPush() && !!publicKey
+
   // Ask for permission, subscribe this device, and register it with the backend.
   // Resolves true only when the device is fully subscribed; false if unsupported or
   // the user denied permission (the caller then leaves the opt-in switched off).
   const subscribe = useCallback(async (): Promise<boolean> => {
-    if (!pushSupported()) return false
+    if (!supported) return false
 
     const permission = await Notification.requestPermission()
     if (permission !== 'granted') return false
 
-    const registration = await navigator.serviceWorker.ready
-    const subscription =
-      (await registration.pushManager.getSubscription()) ??
-      (await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToBytes(VAPID_PUBLIC_KEY as string),
-      }))
-
-    await api.post('/push/subscriptions', {
-      subscription: subscription.toJSON(),
-      user_agent: navigator.userAgent,
-    })
+    await register(await navigator.serviceWorker.ready, publicKey)
     return true
-  }, [])
+  }, [supported, publicKey])
 
   // Remove this device's subscription from the backend and the browser.
   const unsubscribe = useCallback(async (): Promise<void> => {
-    if (!pushSupported()) return
+    if (!supported) return
 
     const registration = await navigator.serviceWorker.ready
     const subscription = await registration.pushManager.getSubscription()
     if (!subscription) return
 
-    await api.delete('/push/subscriptions', { endpoint: subscription.endpoint }).catch(() => undefined)
-    await subscription.unsubscribe().catch(() => undefined)
-  }, [])
+    await drop(subscription)
+  }, [supported])
 
   // This device's push endpoint, or null if it isn't subscribed. Drives the per-device
   // toggle state and lets the device list mark which row is the current browser.
   const currentEndpoint = useCallback(async (): Promise<string | null> => {
-    if (!pushSupported()) return null
+    if (!supported) return null
     const registration = await navigator.serviceWorker.ready
     return (await registration.pushManager.getSubscription())?.endpoint ?? null
-  }, [])
+  }, [supported])
 
-  return { subscribe, unsubscribe, currentEndpoint }
+  return { supported, subscribe, unsubscribe, currentEndpoint }
 }
 
 // On app load, if this device already granted permission and holds a subscription,
-// re-register it with the backend. This handles push endpoint rotation and makes sure
-// the device stays known to the server (and the account's push_enabled flag stays on).
+// re-register it with the backend. This handles rotation of the endpoint or of the
+// server's key, and makes sure the device stays known to the server (and the account's
+// push_enabled flag stays on).
 // It never prompts — silent permission requests aren't allowed, so a brand-new device
 // still opts in explicitly via the settings toggle.
 export function usePushSync(): void {
-  const { isAuthenticated } = useAuth()
+  const publicKey = useAuth().user?.vapid_public_key
 
   useEffect(() => {
-    if (!isAuthenticated || !pushSupported() || Notification.permission !== 'granted') return
+    if (!publicKey || !browserSupportsPush() || Notification.permission !== 'granted') return
 
     void (async () => {
       const registration = await navigator.serviceWorker.ready
-      const subscription = await registration.pushManager.getSubscription()
-      if (!subscription) return
-
-      await api
-        .post('/push/subscriptions', {
-          subscription: subscription.toJSON(),
-          user_agent: navigator.userAgent,
-        })
-        .catch(() => undefined)
-    })()
-  }, [isAuthenticated])
+      if (await registration.pushManager.getSubscription()) await register(registration, publicKey)
+    })().catch(() => undefined)
+  }, [publicKey])
 }

@@ -18,6 +18,8 @@ pub enum ApiError {
     Unauthorized,
     #[error("Niepoprawny login lub hasło")]
     InvalidCredentials,
+    #[error("Za dużo nieudanych prób logowania. Spróbuj ponownie za kilka minut.")]
+    TooManyAttempts,
     #[error("Brak uprawnień")]
     Forbidden,
     #[error("Nie znaleziono zasobu")]
@@ -59,6 +61,7 @@ impl ApiError {
         match self {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
             Self::InvalidCredentials => (StatusCode::UNAUTHORIZED, "invalid_credentials"),
+            Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, "too_many_attempts"),
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Self::InvalidInvitation => (StatusCode::NOT_FOUND, "invalid_token"),

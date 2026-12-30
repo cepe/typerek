@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '@/api/client'
 import { useSettings } from '@/lib/settings'
-import { usePushSubscription, pushSupported } from '@/lib/usePushSubscription'
+import { usePushSubscription } from '@/lib/usePushSubscription'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import Alert from '@/components/Alert'
 import type { PushDevice } from '@/api/types'
@@ -97,7 +97,7 @@ export default function SettingsPage() {
     pushReminders,
     setPushReminders,
   } = useSettings()
-  const { subscribe, unsubscribe, currentEndpoint } = usePushSubscription()
+  const { supported, subscribe, unsubscribe, currentEndpoint } = usePushSubscription()
   const [stats, setStats] = useState<SettingsStats | null>(null)
   const [pushBusy, setPushBusy] = useState(false)
   const [pushError, setPushError] = useState<string | null>(null)
@@ -106,7 +106,6 @@ export default function SettingsPage() {
   const [currentEp, setCurrentEp] = useState<string | null>(null)
   const [devices, setDevices] = useState<PushDevice[]>([])
   const deviceSubscribed = currentEp !== null
-  const supported = pushSupported()
 
   useDocumentTitle('Ustawienia')
 
