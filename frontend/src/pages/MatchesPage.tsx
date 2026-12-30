@@ -24,6 +24,7 @@ function DayBadge({ iso }: { iso: string }) {
 
 function MatchRow({ match }: { match: Match }) {
   const placeBet = usePlaceBet()
+  const joined = useCurrentPool()?.joined
   const { betLock } = useSettings()
   const localStarted = useLocalStarted(match)
   const live = localStarted && !match.finished
@@ -42,7 +43,7 @@ function MatchRow({ match }: { match: Match }) {
             myAnswer={match.my_answer}
             pending={placeBet.isPending}
             started={localStarted}
-            onBet={(result: BetType) => placeBet.mutate({ matchId: match.id, result })}
+            onBet={joined ? (result: BetType) => placeBet.mutate({ matchId: match.id, result }) : undefined}
           />
           <BetError placeBet={placeBet} />
         </div>

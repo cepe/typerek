@@ -52,15 +52,6 @@ pub fn update(conn: &mut Connection, id: i64, details: PoolDetails) -> Result<Po
     Ok(pool)
 }
 
-/// Adds the user to the pool unless they already take part.
-pub fn add_player(conn: &mut Connection, pool: &Pool, user_id: i64) -> Result<User> {
-    let tx = conn.transaction()?;
-    let user = users::find(&tx, user_id)?.ok_or(Error::NotFound)?;
-    participations::join(&tx, pool.id, user_id)?;
-    tx.commit()?;
-    Ok(user)
-}
-
 /// Roles to give to a user (`true`) or take away (`false`).
 pub struct RoleChanges {
     /// Inviting people to the pool.
@@ -93,12 +84,11 @@ pub fn change_roles(
     Ok(user)
 }
 
-/// Records whether the user has settled up for the pool, adding them to it if needed. They
-/// stay in the pool either way.
+/// Records whether a participant has settled up for the pool.
 pub fn set_fin(conn: &mut Connection, pool: &Pool, user_id: i64, fin: bool) -> Result<User> {
     let tx = conn.transaction()?;
     let user = users::find(&tx, user_id)?.ok_or(Error::NotFound)?;
-    participations::join(&tx, pool.id, user_id)?;
+    participations::find(&tx, pool.id, user_id)?.ok_or(Error::NotInPool)?;
     participations::set_fin(&tx, pool.id, user_id, fin)?;
     tx.commit()?;
     Ok(user)

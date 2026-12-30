@@ -69,7 +69,9 @@ export interface Pool extends PoolRef {
   finished_matches: number
   // Whether the viewer takes part.
   joined: boolean
-  // Whether new players can still join: until a week after the last match so far.
+  // Whether the viewer has an invitation to answer.
+  invited: boolean
+  // Whether people can still be invited and join: until a week after the last match so far.
   open: boolean
   // What the viewer may do here; administrators may do everything.
   can_invite: boolean
@@ -111,6 +113,8 @@ export interface User {
   active: boolean
   // Whether they have settled up; null if they don't take part in the tournament.
   fin: boolean | null
+  // Whether they have an invitation to the pool to answer.
+  invited: boolean
   // Roles given to them: inviting to the pool, managing the matches of its tournament.
   inviter: boolean
   scorekeeper: boolean
@@ -212,6 +216,8 @@ export interface InvitationInfo {
 
 export interface InvitationCreated {
   user: User
+  // What they join by setting the password, if anything.
+  pool: PoolRef | null
   token: string
   url: string
 }

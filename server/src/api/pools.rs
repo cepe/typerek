@@ -3,7 +3,7 @@
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use chrono::Utc;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -13,8 +13,8 @@ use super::validation::{Field, ValidationErrors};
 use super::{ApiError, ApiResult};
 use crate::app::{App, AppState};
 use crate::domain::{Player, Points, Pool, Standing, User, open_to_newcomers};
-use crate::services::{self, pools::PoolDetails};
-use crate::store::{matches, pools, roles, users};
+use crate::services::{self, membership, pools::PoolDetails};
+use crate::store::{matches, participations, pool_invitations, pools, roles, users};
 
 pub const TOURNAMENT: Field = Field { key: "tournament", label: "Turniej" };
 const NAME: Field = Field { key: "name", label: "Nazwa ligi" };
@@ -24,6 +24,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/pools", get(list).post(create))
         .route("/pools/{id}", put(update))
+        .route("/pools/{id}/join", post(join))
+        .route("/pools/{id}/decline", post(decline))
         .route("/users/{id}/career", get(career))
 }
 
@@ -36,6 +38,8 @@ pub struct PoolSummary {
     finished_matches: usize,
     /// Whether the viewer takes part.
     joined: bool,
+    /// Whether the viewer has an invitation to answer.
+    invited: bool,
     /// Whether new players can still join.
     open: bool,
     /// Whether the viewer may invite people and confirm that they have settled up.
@@ -59,7 +63,8 @@ impl PoolSummary {
             .filter(|standing| finished_matches > 0 && standing.position <= PODIUM)
             .cloned()
             .collect();
-        let can_invite = viewer.admin || roles::inviters(conn, pool.id)?.contains(&viewer.id);
+        let invited = open && pool_invitations::exists(conn, pool.id, viewer.id)?;
+        let can_invite = membership::may_invite(conn, &pool, viewer)?;
         let can_manage_matches =
             viewer.admin || roles::scorekeepers(conn, pool.tournament_id)?.contains(&viewer.id);
         Ok(Self {
@@ -68,6 +73,7 @@ impl PoolSummary {
             matches: matches.len(),
             finished_matches,
             joined,
+            invited,
             open,
             can_invite,
             can_manage_matches,
@@ -76,13 +82,13 @@ impl PoolSummary {
     }
 }
 
-/// Every pool, newest first.
+/// The pools the viewer may know about, newest first.
 async fn list(
     State(app): State<AppState>,
     CurrentUser(viewer): CurrentUser,
 ) -> ApiResult<Json<Vec<PoolSummary>>> {
     let conn = app.db.lock();
-    let summaries = pools::all(&conn)?
+    let summaries = pools::visible_to(&conn, &viewer)?
         .into_iter()
         .map(|pool| PoolSummary::load(&app, &conn, pool, &viewer))
         .collect::<rusqlite::Result<_>>()?;
@@ -138,6 +144,34 @@ async fn update(
     Ok(Json(PoolSummary::load(&app, &conn, pool, &viewer)?))
 }
 
+fn visible_pool(conn: &Connection, viewer: &User, id: i64) -> ApiResult<Pool> {
+    let mut visible = pools::visible_to(conn, viewer)?.into_iter();
+    visible.find(|pool| pool.id == id).ok_or(ApiError::NotFound)
+}
+
+/// Accepts an invitation.
+async fn join(
+    State(app): State<AppState>,
+    CurrentUser(viewer): CurrentUser,
+    Id(id): Id,
+) -> ApiResult<Json<PoolSummary>> {
+    let mut conn = app.db.lock();
+    let pool = visible_pool(&conn, &viewer, id)?;
+    membership::join(&mut conn, &pool, &viewer, Utc::now())?;
+    Ok(Json(PoolSummary::load(&app, &conn, pool, &viewer)?))
+}
+
+async fn decline(
+    State(app): State<AppState>,
+    CurrentUser(viewer): CurrentUser,
+    Id(id): Id,
+) -> ApiResult<StatusCode> {
+    let conn = app.db.lock();
+    let pool = visible_pool(&conn, &viewer, id)?;
+    membership::decline(&conn, &pool, &viewer)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// A player's result in one pool.
 #[derive(Serialize)]
 pub struct Season {
@@ -153,19 +187,25 @@ pub struct Season {
 #[derive(Serialize)]
 pub struct Career {
     user: Player,
-    /// Newest first; pools without a finished match are left out.
+    /// Newest first. Pools without a finished match are left out, and so are those the
+    /// viewer may not know about.
     seasons: Vec<Season>,
 }
 
 async fn career(
     State(app): State<AppState>,
-    _: CurrentUser,
+    CurrentUser(viewer): CurrentUser,
     Id(id): Id,
 ) -> ApiResult<Json<Career>> {
     let conn = app.db.lock();
     let user = users::find(&conn, id)?.ok_or(ApiError::NotFound)?;
     let mut seasons = Vec::new();
-    for pool in pools::all(&conn)? {
+    // Strangers are not to be found, not even by their names.
+    let mut acquainted = viewer.admin || viewer.id == id;
+    for pool in pools::visible_to(&conn, &viewer)? {
+        acquainted = acquainted
+            || participations::find(&conn, pool.id, id)?.is_some()
+            || membership::may_invite(&conn, &pool, &viewer)?;
         if matches::finished(&conn, pool.tournament_id)?.is_empty() {
             continue;
         }
@@ -181,6 +221,9 @@ async fn career(
                 accuracy: standing.accuracy,
             });
         }
+    }
+    if !acquainted {
+        return Err(ApiError::NotFound);
     }
     Ok(Json(Career { user: Player { id, username: user.username }, seasons }))
 }

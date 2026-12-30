@@ -15,9 +15,9 @@ use super::validation::Field;
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
 use crate::domain::{Bet, InvalidUsername, Pool, User, Username};
-use crate::services::accounts;
 use crate::services::pools::{self, RoleChanges};
-use crate::store::{answers, matches, participations, roles, users};
+use crate::services::{accounts, membership};
+use crate::store::{self, answers, matches, participations, pool_invitations, roles, users};
 
 pub const USERNAME: Field = Field { key: "username", label: "Login" };
 
@@ -26,7 +26,8 @@ pub fn routes() -> Router<AppState> {
         .route("/users", get(list).post(create))
         .route("/users/{id}", get(show).delete(delete))
         .route("/users/{id}/fin", patch(set_fin))
-        .route("/users/{id}/join", post(join))
+        .route("/users/{id}/invitation", post(invite).delete(withdraw))
+        .route("/users/invite-players", post(invite_players))
         .route("/users/{id}/roles", put(change_roles))
         .route("/users/{id}/resend-invitation", post(resend_invitation))
 }
@@ -40,6 +41,8 @@ pub struct UserView {
     active: bool,
     /// Whether they have settled up for the pool; `None` if they do not take part in it.
     fin: Option<bool>,
+    /// Whether they have an invitation to the pool to answer.
+    invited: bool,
     /// Whether they were given the right to invite people to the pool.
     inviter: bool,
     /// Whether they were given the right to manage the matches of its tournament.
@@ -51,6 +54,7 @@ pub struct UserView {
 #[derive(Default)]
 struct PoolRecords {
     fin: HashMap<i64, bool>,
+    invited: HashSet<i64>,
     inviters: HashSet<i64>,
     scorekeepers: HashSet<i64>,
 }
@@ -62,6 +66,7 @@ impl PoolRecords {
         let participations = participations::of_pool(conn, pool.id)?;
         Ok(Self {
             fin: participations.into_iter().map(|p| (p.user_id, p.fin)).collect(),
+            invited: pool_invitations::of_pool(conn, pool.id)?,
             inviters: roles::inviters(conn, pool.id)?,
             scorekeepers: roles::scorekeepers(conn, pool.tournament_id)?,
         })
@@ -72,6 +77,7 @@ impl UserView {
     fn new(user: User, records: &PoolRecords, invited_by: Option<String>) -> Self {
         Self {
             fin: records.fin.get(&user.id).copied(),
+            invited: records.invited.contains(&user.id),
             inviter: records.inviters.contains(&user.id),
             scorekeeper: records.scorekeepers.contains(&user.id),
             id: user.id,
@@ -112,10 +118,14 @@ async fn list(
 #[derive(Serialize)]
 pub struct Invitation {
     user: UserView,
+    /// The pool they join by setting the password, if any.
+    pool: Option<Pool>,
     token: String,
     url: String,
 }
 
+/// Issues a link for the user, which also leads to the pool on the page if they have been
+/// invited to it.
 fn invitation(
     app: &AppState,
     pool: Option<&Pool>,
@@ -123,9 +133,11 @@ fn invitation(
     headers: &HeaderMap,
 ) -> ApiResult<Invitation> {
     let token = app.tokens.issue_invitation(&user, pool.map(|pool| pool.id), Utc::now())?;
+    let conn = app.db.lock();
     Ok(Invitation {
         url: format!("{}/invitations/{token}", base_url(&app.config, headers)),
-        user: UserView::load(&app.db.lock(), pool, user)?,
+        pool: accounts::invitee(&conn, &app.tokens, &token, Utc::now())?.pool,
+        user: UserView::load(&conn, pool, user)?,
         token,
     })
 }
@@ -134,6 +146,13 @@ fn invitation(
 pub struct NewUser {
     #[serde(default)]
     username: String,
+    /// Whether to invite them to the pool too, and not just to the platform.
+    #[serde(default = "yes")]
+    to_pool: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 async fn create(
@@ -144,7 +163,16 @@ async fn create(
 ) -> ApiResult<(StatusCode, Json<Invitation>)> {
     let username = Username::new(&new.username)
         .map_err(|error| ApiError::invalid(USERNAME, username_problem(&error)))?;
-    let user = accounts::invite(&mut app.db.lock(), &username, &inviter)?;
+    let user = {
+        let mut conn = app.db.lock();
+        let mut to_pool = pool.as_ref().filter(|_| new.to_pool);
+        if let Some(pool) = to_pool
+            && !membership::is_open(&conn, pool, Utc::now())?
+        {
+            to_pool = None;
+        }
+        accounts::invite(&mut conn, &username, to_pool, &inviter)?
+    };
     Ok((StatusCode::CREATED, Json(invitation(&app, pool.as_ref(), user, &headers)?)))
 }
 
@@ -185,13 +213,18 @@ struct ProfileOwner {
 /// A user's bets in the pool on the matches that have already started.
 async fn show(
     State(app): State<AppState>,
-    _: CurrentUser,
+    CurrentUser(viewer): CurrentUser,
     InPool(pool): InPool,
     Id(id): Id,
 ) -> ApiResult<Json<Profile>> {
     let conn = app.db.lock();
     let user = users::find(&conn, id)?.ok_or(ApiError::NotFound)?;
-    let username = participations::find(&conn, pool.id, id)?.map_or(user.username, |p| p.username);
+    // Those who invite people know all of them, the others only the participants.
+    let username = match participations::find(&conn, pool.id, id)? {
+        Some(participation) => participation.username,
+        None if viewer.id == id || membership::may_invite(&conn, &pool, &viewer)? => user.username,
+        None => return Err(ApiError::NotFound),
+    };
     let matches = matches::of_tournament(&conn, pool.tournament_id)?;
     let bets: HashMap<i64, Bet> =
         answers::of_user(&conn, pool.id, id)?.into_iter().map(|a| (a.match_id, a.bet)).collect();
@@ -226,16 +259,52 @@ async fn set_fin(
     Ok(Json(UserView::load(&conn, Some(&pool), user)?))
 }
 
-/// Adds someone who already has an account to the pool.
-async fn join(
+/// Invites someone who already has an account to the pool.
+async fn invite(
     State(app): State<AppState>,
     Inviter { pool, .. }: Inviter,
     Id(id): Id,
 ) -> ApiResult<Json<UserView>> {
     let pool = pool.ok_or(ApiError::NotFound)?;
     let mut conn = app.db.lock();
-    let user = pools::add_player(&mut conn, &pool, id)?;
+    let user = membership::invite(&mut conn, &pool, id, Utc::now())?;
     Ok(Json(UserView::load(&conn, Some(&pool), user)?))
+}
+
+async fn withdraw(
+    State(app): State<AppState>,
+    Inviter { pool, .. }: Inviter,
+    Id(id): Id,
+) -> ApiResult<Json<UserView>> {
+    let pool = pool.ok_or(ApiError::NotFound)?;
+    let mut conn = app.db.lock();
+    let user = membership::withdraw(&mut conn, &pool, id)?;
+    Ok(Json(UserView::load(&conn, Some(&pool), user)?))
+}
+
+#[derive(Deserialize)]
+pub struct PlayersOf {
+    /// The id of the pool whose players to invite.
+    from: i64,
+}
+
+#[derive(Serialize)]
+pub struct Invited {
+    invited: usize,
+}
+
+/// Invites everyone from another pool that the inviter may know about.
+async fn invite_players(
+    State(app): State<AppState>,
+    Inviter { user, pool }: Inviter,
+    Json(request): Json<PlayersOf>,
+) -> ApiResult<Json<Invited>> {
+    let pool = pool.ok_or(ApiError::NotFound)?;
+    let mut conn = app.db.lock();
+    let mut visible = store::pools::visible_to(&conn, &user)?.into_iter();
+    let other = visible.find(|other| other.id == request.from).ok_or(ApiError::NotFound)?;
+    let invited = membership::invite_players_of(&mut conn, &pool, &other, Utc::now())?;
+    Ok(Json(Invited { invited }))
 }
 
 /// Roles left out of the request stay as they are.

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::ApiError;
 use crate::app::AppState;
 use crate::domain::{Pool, User};
+use crate::services::membership;
 use crate::store::{pools, roles, users};
 
 /// A JSON body, in either direction. Invalid requests are reported in the API's error
@@ -52,7 +53,8 @@ impl FromRequestParts<AppState> for Admin {
     }
 }
 
-/// The pool the request is about: the one given as `?pool=ID`, or the newest.
+/// The pool the request is about: the one given as `?pool=ID`, or the newest. Only pools the
+/// signed-in user may know about count; the others are not found.
 pub struct InPool(pub Pool);
 
 #[derive(Deserialize)]
@@ -70,7 +72,7 @@ impl FromRequestParts<AppState> for InPool {
     }
 }
 
-/// `None` means that there are no pools yet.
+/// `None` means that there are no such pools.
 impl OptionalFromRequestParts<AppState> for InPool {
     type Rejection = ApiError;
 
@@ -80,17 +82,18 @@ impl OptionalFromRequestParts<AppState> for InPool {
     ) -> Result<Option<Self>, ApiError> {
         let Query(query) =
             Query::<PoolQuery>::try_from_uri(&parts.uri).map_err(|_| ApiError::NotFound)?;
-        let conn = app.db.lock();
+        let CurrentUser(user) = CurrentUser::from_request_parts(parts, app).await?;
+        let mut visible = pools::visible_to(&app.db.lock(), &user)?.into_iter();
         let pool = match query.pool {
-            Some(id) => Some(pools::find(&conn, id)?.ok_or(ApiError::NotFound)?),
-            None => pools::newest(&conn)?,
+            Some(id) => Some(visible.find(|pool| pool.id == id).ok_or(ApiError::NotFound)?),
+            None => visible.next(),
         };
         Ok(pool.map(Self))
     }
 }
 
 /// A signed-in user who may invite people to the pool the request is about. Without any
-/// pools only administrators may.
+/// pool only administrators may.
 pub struct Inviter {
     pub user: User,
     pub pool: Option<Pool>,
@@ -106,7 +109,7 @@ impl FromRequestParts<AppState> for Inviter {
         let pool = pool.map(|InPool(pool)| pool);
         let allowed = user.admin
             || match &pool {
-                Some(pool) => roles::inviters(&app.db.lock(), pool.id)?.contains(&user.id),
+                Some(pool) => membership::may_invite(&app.db.lock(), pool, &user)?,
                 None => false,
             };
         if allowed { Ok(Self { user, pool }) } else { Err(ApiError::Forbidden) }

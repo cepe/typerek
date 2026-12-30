@@ -3,18 +3,26 @@
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 
-use super::{Error, Result};
+use super::{Error, Result, membership};
 use crate::auth::Tokens;
-use crate::domain::{Pool, Settings, User, Username, open_to_newcomers};
-use crate::store::{answers, matches, participations, pools, users};
+use crate::domain::{Pool, Settings, User, Username};
+use crate::store::{answers, participations, pool_invitations, pools, users};
 
-/// Adds a user who still has to accept the invitation.
-pub fn invite(conn: &mut Connection, username: &Username, invited_by: &User) -> Result<User> {
+/// Adds a user who still has to set a password, and invites them to the pool, if given.
+pub fn invite(
+    conn: &mut Connection,
+    username: &Username,
+    pool: Option<&Pool>,
+    invited_by: &User,
+) -> Result<User> {
     let tx = conn.transaction()?;
     if users::find_by_username(&tx, username.as_str())?.is_some() {
         return Err(Error::UsernameTaken);
     }
     let user = users::invite(&tx, username.as_str(), Some(invited_by.id))?;
+    if let Some(pool) = pool {
+        pool_invitations::create(&tx, pool.id, user.id)?;
+    }
     tx.commit()?;
     Ok(user)
 }
@@ -22,8 +30,9 @@ pub fn invite(conn: &mut Connection, username: &Username, invited_by: &User) -> 
 /// Someone with a valid invitation.
 pub struct Invitee {
     pub user: User,
-    /// The pool to join. Missing if the invitation was sent before there was any, if the
-    /// pool is over, and for active users, for whom it is just a password reset.
+    /// The pool to join right away. Missing if the invitation is only to the platform, if the
+    /// one to the pool was taken back or the pool is over, and for active users, for whom it
+    /// is just a password reset.
     pub pool: Option<Pool>,
 }
 
@@ -39,8 +48,9 @@ pub fn invitee(
         .ok_or(Error::InvalidInvitation)?;
     let pool_id = pool_id.filter(|_| !user.active);
     let mut pool = pool_id.map(|id| pools::find(conn, id)).transpose()?.flatten();
-    if let Some(Pool { tournament_id, .. }) = pool
-        && !open_to_newcomers(&matches::of_tournament(conn, tournament_id)?, now)
+    if let Some(invited_to) = &pool
+        && !(pool_invitations::exists(conn, invited_to.id, user.id)?
+            && membership::is_open(conn, invited_to, now)?)
     {
         pool = None;
     }
@@ -59,6 +69,7 @@ pub fn accept_invitation(
     let Invitee { user, pool } = invitee(&tx, tokens, invitation, now)?;
     let user = users::activate(&tx, user.id, password_digest)?;
     if let Some(pool) = pool {
+        pool_invitations::delete(&tx, pool.id, user.id)?;
         participations::join(&tx, pool.id, user.id)?;
     }
     tx.commit()?;

@@ -3,6 +3,7 @@
 
 pub mod accounts;
 pub mod betting;
+pub mod membership;
 pub mod notifications;
 pub mod pools;
 pub mod rankings;
@@ -26,6 +27,12 @@ pub enum Error {
     NoBet,
     #[error("the username is taken")]
     UsernameTaken,
+    #[error("the user does not take part in the pool")]
+    NotInPool,
+    #[error("the user has not been invited to the pool")]
+    NotInvited,
+    #[error("the tournament is over")]
+    PoolOver,
     #[error("the pool already exists")]
     PoolExists,
     #[error("the user has not set a password yet")]

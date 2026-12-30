@@ -80,8 +80,8 @@ anything is wrong, the database stays empty and you can run it again. Afterwards
 - `dump` is a plain-text `pg_dump` of a single database (not `-Fc`, nor `--inserts`), or the SQLite file of the first
   edition.
 - `accounts` names the edition that accounts, admin rights, passwords and settings come
-  from. People known only from other editions get an account without a password; an admin
-  can send them an invitation.
+  from. People known only from other editions get an account without a password and
+  need a link to set one.
 - Editions with the same `tournament` are separate leagues of it, told apart by `pool`.
   Their matches must be the same.
 - `rewarded_positions` is how many top places win a prize; none by default.
@@ -131,11 +131,12 @@ services.nginx = {
 };
 ```
 
-Sign in, add the new tournament under *Turnieje* and its matches under *Mecze*. Players
-join it by accepting an invitation to it, by placing their first bet in it, or when they are
-added or confirmed under *Zaproszenia*. Until then they get no reminders, so announce the
-start under *Powiadomienia*. Invite new people only after adding the tournament, as an
-invitation is for the league chosen there.
+Sign in, add the new tournament under *Turnieje* and its matches under *Mecze*. Then invite
+people under *Zaproszenia*: everyone from a past edition at once, or one by one. Those who
+can sign in will see the invitation in the app, so tell them about it under *Powiadomienia*
+or elsewhere. The others need a link from the list, which works for 72 hours. Until they join,
+players get no reminders. The leagues of past editions need no invitations: whoever placed
+bets in one belongs to it.
 
 ## Push notifications
 

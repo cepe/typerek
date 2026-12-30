@@ -138,7 +138,6 @@ function useOwnBetMutation<V extends { matchId: number }>(
       qc.setQueryData<MatchDetail>(matchKey(matchId), (match) => match && { ...match, ...fields })
       return previous
     },
-    // The first bet makes the viewer a participant, who appears in the ranking.
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: pool.key(queryKeys.ranking) })
       qc.invalidateQueries({ queryKey: queryKeys.pools })
@@ -220,12 +219,13 @@ export function useSavePool(id?: number) {
   })
 }
 
-// Invites a new person to the pool in scope.
+// Invites a new person to the platform and, if asked to, to the pool in scope.
 export function useCreateInvitation() {
   const qc = useQueryClient()
   const pool = usePoolScope()
   return useMutation({
-    mutationFn: (username: string) => api.post<InvitationCreated>(pool.api('/users'), { username }),
+    mutationFn: ({ username, toPool }: { username: string; toPool: boolean }) =>
+      api.post<InvitationCreated>(pool.api('/users'), { username, to_pool: toPool }),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.users }),
   })
 }
@@ -239,9 +239,9 @@ export function useResendInvitation() {
 
 // Participants appear on the list of users, in the ranking and in the summaries.
 function invalidateParticipants(qc: QueryClient) {
-  for (const queryKey of [queryKeys.users, queryKeys.ranking, queryKeys.pools]) {
-    qc.invalidateQueries({ queryKey })
-  }
+  return Promise.all(
+    [queryKeys.users, queryKeys.ranking, queryKeys.pools].map((queryKey) => qc.invalidateQueries({ queryKey })),
+  )
 }
 
 export function useSetFin() {
@@ -250,18 +250,43 @@ export function useSetFin() {
   return useMutation({
     mutationFn: ({ id, fin }: { id: number; fin: boolean }) =>
       api.patch<User>(pool.api(`/users/${id}/fin`), { fin }),
-    // Confirming someone makes them a participant.
-    onSuccess: () => invalidateParticipants(qc),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.users }),
   })
 }
 
-// Adds someone who already has an account to the pool in scope.
-export function useAddPlayer() {
+// Invites someone who already has an account to the pool in scope, or takes that back.
+export function useInvitePlayer() {
   const qc = useQueryClient()
   const pool = usePoolScope()
   return useMutation({
-    mutationFn: (id: number) => api.post<User>(pool.api(`/users/${id}/join`)),
-    onSuccess: () => invalidateParticipants(qc),
+    mutationFn: ({ id, invited }: { id: number; invited: boolean }) => {
+      const path = pool.api(`/users/${id}/invitation`)
+      return invited ? api.post<User>(path) : api.delete<User>(path)
+    },
+    // Someone may have invited themselves.
+    onSuccess: () => void invalidateParticipants(qc),
+  })
+}
+
+// Invites everyone from another pool to the one in scope.
+export function useInvitePlayersOf() {
+  const qc = useQueryClient()
+  const pool = usePoolScope()
+  return useMutation({
+    mutationFn: (from: number) => api.post<{ invited: number }>(pool.api('/users/invite-players'), { from }),
+    onSuccess: () => void invalidateParticipants(qc),
+  })
+}
+
+// Accepts or declines the viewer's invitation to a pool.
+export function useAnswerInvitation(poolId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (accepted: boolean) => api.post<unknown>(`/pools/${poolId}/${accepted ? 'join' : 'decline'}`),
+    // Even after a failure, as the invitation may have been taken back. A participant is on
+    // the lists of the matches too.
+    onSettled: () =>
+      Promise.all([invalidateParticipants(qc), qc.invalidateQueries({ queryKey: queryKeys.matches })]),
   })
 }
 
@@ -281,6 +306,6 @@ export function useDeleteUser() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api.delete(`/users/${id}`),
-    onSuccess: () => invalidateParticipants(qc),
+    onSuccess: () => void invalidateParticipants(qc),
   })
 }

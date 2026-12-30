@@ -93,7 +93,7 @@ impl TestApp {
     }
 
     fn newest_pool(&self) -> Pool {
-        pools::newest(&self.state.db.lock()).unwrap().unwrap()
+        pools::all(&self.state.db.lock()).unwrap().swap_remove(0)
     }
 
     /// An active participant of the newest pool whose password is [`PASSWORD`].

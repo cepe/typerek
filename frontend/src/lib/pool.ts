@@ -22,16 +22,17 @@ export function poolScope(poolId: string | undefined): PoolScope {
   }
 }
 
-// The pools the viewer takes part in, and those of other tournaments that they can still
-// join. Another league of a tournament they already play in is none of their business.
+// The pools the viewer takes part in or is invited to. The API returns also those that they
+// help to run; administrators get all.
 export function poolsOfViewer(pools: Pool[]): Pool[] {
-  const played = new Set(pools.filter(({ joined }) => joined).map(({ tournament }) => tournament))
-  return pools.filter(({ joined, open, tournament }) => joined || (open && !played.has(tournament)))
+  return pools.filter(({ joined, invited }) => joined || invited)
 }
 
-// The newest pool of the viewer, or simply the newest one if they have none.
+// The newest pool of the viewer, or simply the newest one if they have none. Being invited to
+// another league of a tournament does not hide the one they play in.
 export function defaultPool(pools: Pool[]): Pool | undefined {
-  return poolsOfViewer(pools)[0] ?? pools[0]
+  const own = poolsOfViewer(pools)
+  return own.find(({ joined, tournament }) => joined && tournament === own[0].tournament) ?? own[0] ?? pools[0]
 }
 
 function useScopedPool(): { poolId: string | undefined; pool: Pool | undefined } {

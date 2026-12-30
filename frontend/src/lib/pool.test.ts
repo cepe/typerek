@@ -11,30 +11,28 @@ describe('poolScope', () => {
   })
 })
 
-const pool = (id: number, tournament: string, joined: boolean, open: boolean) =>
-  ({ id, tournament, joined, open }) as Pool
-const ids = (pools: Pool[]) => pools.map(({ id }) => id)
+const pool = (id: number, tournament: string, state?: 'joined' | 'invited') =>
+  ({ id, tournament, joined: state === 'joined', invited: state === 'invited' }) as Pool
 
 describe('poolsOfViewer', () => {
-  it('leaves out tournaments which ended without the viewer', () => {
-    const pools = [pool(3, 'Euro 2028', false, true), pool(2, 'World Cup 2026', false, false), pool(1, 'Euro 2024', true, false)]
-    expect(ids(poolsOfViewer(pools))).toEqual([3, 1])
-  })
-
-  it('leaves out the other leagues of a tournament once the viewer plays in one', () => {
-    expect(ids(poolsOfViewer([pool(2, 'Euro 2028', false, true), pool(1, 'Euro 2028', true, true)]))).toEqual([1])
-    expect(ids(poolsOfViewer([pool(2, 'Euro 2028', false, true), pool(1, 'Euro 2028', false, true)]))).toEqual([2, 1])
+  it('has those the viewer plays in or is invited to', () => {
+    const pools = [pool(3, 'Euro 2028', 'invited'), pool(2, 'World Cup 2026'), pool(1, 'Euro 2024', 'joined')]
+    expect(poolsOfViewer(pools).map(({ id }) => id)).toEqual([3, 1])
   })
 })
 
 describe('defaultPool', () => {
   it('is the newest pool of the viewer', () => {
-    expect(defaultPool([pool(2, 'Euro 2028', false, true), pool(1, 'Euro 2024', true, false)])?.id).toBe(2)
-    expect(defaultPool([pool(2, 'Euro 2028', false, false), pool(1, 'Euro 2024', true, false)])?.id).toBe(1)
+    expect(defaultPool([pool(2, 'Euro 2028', 'invited'), pool(1, 'Euro 2024', 'joined')])?.id).toBe(2)
+    expect(defaultPool([pool(2, 'Euro 2028'), pool(1, 'Euro 2024', 'joined')])?.id).toBe(1)
+  })
+
+  it('stays with the league the viewer plays in when they are invited to another one', () => {
+    expect(defaultPool([pool(2, 'Euro 2028', 'invited'), pool(1, 'Euro 2028', 'joined')])?.id).toBe(1)
   })
 
   it('is the newest of all when none concerns the viewer', () => {
-    expect(defaultPool([pool(2, 'Euro 2028', false, false), pool(1, 'Euro 2024', false, false)])?.id).toBe(2)
+    expect(defaultPool([pool(2, 'Euro 2028'), pool(1, 'Euro 2024')])?.id).toBe(2)
     expect(defaultPool([])).toBeUndefined()
   })
 })

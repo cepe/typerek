@@ -115,13 +115,15 @@ async fn only_admins_manage_users() {
         (Method::GET, "/api/v1/users".to_owned()),
         (Method::POST, "/api/v1/users".to_owned()),
         (Method::PATCH, format!("{user}/fin")),
-        (Method::POST, format!("{user}/join")),
+        (Method::POST, format!("{user}/invitation")),
+        (Method::DELETE, format!("{user}/invitation")),
+        (Method::POST, "/api/v1/users/invite-players".to_owned()),
         (Method::PUT, format!("{user}/roles")),
         (Method::POST, format!("{user}/resend-invitation")),
         (Method::DELETE, user.clone()),
     ];
     for (method, path) in requests {
-        let response = app.send(method, &path, &amy, json!({ "username": "x" })).await;
+        let response = app.send(method, &path, &amy, json!({ "username": "x", "from": 1 })).await;
         assert_eq!(response.status, StatusCode::FORBIDDEN, "{path}");
     }
 

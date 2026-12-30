@@ -5,6 +5,7 @@ mod common;
 use axum::http::{Method, StatusCode};
 use common::{Game, TestApp};
 use serde_json::json;
+use typerek::store::pool_invitations;
 
 #[tokio::test]
 async fn every_pool_has_its_own_matches_bets_and_ranking() {
@@ -14,6 +15,13 @@ async fn every_pool_has_its_own_matches_bets_and_ranking() {
     app.answer(old, &amy, "win_a");
     let next = app.pool("World Cup 2030", None);
     let upcoming = app.game(&Game::upcoming());
+
+    // Bob does not know about the new one until he is invited.
+    let bet = format!("/api/v1/matches/{upcoming}/bet?pool={}", next.id);
+    let place_bet = || app.send(Method::PUT, &bet, &bob, json!({ "result": "tie" }));
+    assert_eq!(app.get("/api/v1/matches", &bob).await.json["finished"][0]["id"], old);
+    assert_eq!(place_bet().await.status, StatusCode::NOT_FOUND);
+    pool_invitations::create(&app.state.db.lock(), next.id, bob.id).unwrap();
 
     // Without a pool requests are about the newest one.
     let list = app.get("/api/v1/matches", &bob).await.json;
@@ -47,10 +55,12 @@ async fn every_pool_has_its_own_matches_bets_and_ranking() {
     }
     app.state.db.lock().execute("DELETE FROM users WHERE id = ?", [admin.id]).unwrap();
 
-    // The first bet makes bob a participant.
-    let bet = format!("/api/v1/matches/{upcoming}/bet?pool={}", next.id);
-    let bet = app.send(Method::PUT, bet, &bob, json!({ "result": "tie" })).await;
-    assert_eq!(bet.status, StatusCode::OK);
+    // Bets are for participants.
+    let refused = place_bet().await;
+    assert_eq!(refused.json["error"]["message"], "Najpierw trzeba dołączyć do ligi.");
+    let join = format!("/api/v1/pools/{}/join", next.id);
+    assert_eq!(app.send(Method::POST, join, &bob, json!(null)).await.json["joined"], true);
+    assert_eq!(place_bet().await.status, StatusCode::OK);
     let ranking = app.get("/api/v1/ranking", &bob).await.json;
     assert_eq!(ranking["entries"].as_array().unwrap().len(), 1);
     assert_eq!(ranking["entries"][0]["user"]["id"], bob.id);
@@ -89,7 +99,7 @@ async fn admins_add_and_edit_pools() {
         created.json,
         json!({
             "id": 2, "tournament": "World Cup 2030", "name": null, "rewarded_positions": 4,
-            "players": 0, "matches": 0, "finished_matches": 0, "joined": false, "open": true,
+            "players": 0, "matches": 0, "finished_matches": 0, "joined": false, "invited": false, "open": true,
             "can_invite": true, "can_manage_matches": true, "podium": [],
         })
     );
@@ -112,7 +122,7 @@ async fn admins_add_and_edit_pools() {
     assert_eq!(clash.status, StatusCode::UNPROCESSABLE_ENTITY);
     app.state.db.lock().execute("DELETE FROM pools WHERE id = ?", [league.id]).unwrap();
 
-    let pools = app.get("/api/v1/pools", &amy).await.json;
+    let pools = app.get("/api/v1/pools", &admin).await.json;
     let names: Vec<_> = pools.as_array().unwrap().iter().map(|p| &p["tournament"]).collect();
     assert_eq!(names, ["Mundial 2030", "Euro 2028"]);
 }
@@ -149,9 +159,14 @@ async fn lists_a_players_career() {
     let missing = app.get("/api/v1/users/999/career", &amy).await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
 
+    // Of bob's career, amy sees only the tournaments that she played in too.
+    let career = app.get(format!("/api/v1/users/{}/career", bob.id), &amy).await.json;
+    assert_eq!(career["seasons"].as_array().unwrap().len(), 2);
+
     let pools = app.get("/api/v1/pools", &amy).await.json;
-    assert_eq!((&pools[0]["joined"], &pools[1]["joined"]), (&json!(false), &json!(true)));
-    assert_eq!(pools[1]["podium"][0]["user"]["username"], "bob");
+    assert_eq!(pools.as_array().unwrap().len(), 2);
+    assert_eq!(pools[0]["podium"][0]["user"]["username"], "bob");
+    let pools = app.get("/api/v1/pools", &bob).await.json;
     assert_eq!((&pools[0]["matches"], &pools[0]["finished_matches"]), (&json!(2), &json!(1)));
 }
 

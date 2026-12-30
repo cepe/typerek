@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { usePools } from '@/api/hooks'
+import { useAnswerInvitation, usePools } from '@/api/hooks'
 import type { Pool } from '@/api/types'
 import { useAuth } from '@/auth/AuthContext'
 import PoolForm from '@/components/PoolForm'
@@ -44,6 +44,7 @@ function PoolCard({ pool, onEdit }: { pool: Pool; onEdit?: () => void }) {
         </Link>
         <span className="flex items-center gap-2 text-xs text-muted">
           {matchCountLabel(pool.matches)} · graczy: {pool.players}
+          {pool.can_invite && pool.open && !pool.joined && !pool.invited && <JoinButton pool={pool} />}
           {onEdit && (
             <button type="button" className="hover:text-brand" onClick={onEdit} aria-label={`Edytuj ${poolTitle(pool)}`}>
               <i className="fas fa-pencil" aria-hidden="true" />
@@ -53,6 +54,16 @@ function PoolCard({ pool, onEdit }: { pool: Pool; onEdit?: () => void }) {
       </div>
       <Podium pool={pool} />
     </section>
+  )
+}
+
+// Those who may invite people to a pool need no invitation themselves.
+function JoinButton({ pool }: { pool: Pool }) {
+  const answer = useAnswerInvitation(pool.id)
+  return (
+    <button type="button" className="btn btn-outline btn-sm" disabled={answer.isPending} onClick={() => answer.mutate(true)}>
+      Dołącz
+    </button>
   )
 }
 
@@ -66,7 +77,7 @@ function PoolGrid({ pools, onEdit }: { pools: Pool[]; onEdit?: (pool: Pool) => v
   )
 }
 
-// The viewer's tournaments and those they can still join, newest first, then the others
+// The viewer's tournaments and those they are invited to, newest first, then the others
 // that they help to run. Administrators run all of them.
 export default function TournamentsPage() {
   const { isAdmin } = useAuth()
@@ -103,7 +114,7 @@ export default function TournamentsPage() {
           onDone={() => setForm(null)}
         />
       )}
-      {own.length === 0 && <div className="card card-body text-center text-muted">Brak turniejów</div>}
+      {own.length + others.length === 0 && <div className="card card-body text-center text-muted">{isAdmin ? 'Brak turniejów. Dodaj pierwszy.' : 'Nie należysz jeszcze do żadnej ligi. Dołączysz do niej, gdy dostaniesz zaproszenie.'}</div>}
       <PoolGrid pools={own} onEdit={onEdit} />
       {others.length > 0 && (
         <>

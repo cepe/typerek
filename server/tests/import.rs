@@ -5,6 +5,7 @@ mod common;
 use std::fs;
 use std::path::Path;
 
+use axum::http::StatusCode;
 use common::TestApp;
 use typerek::import;
 use typerek::store::{Db, participations, pools, users};
@@ -69,6 +70,38 @@ fn imports_every_edition() {
     assert_eq!(count("SELECT count(*) FROM matches"), 3);
     assert_eq!(count("SELECT count(*) FROM answers WHERE result = 'win_tie_a'"), 1);
     assert_eq!(count("SELECT count(*) FROM answers WHERE locked"), 1);
+}
+
+#[tokio::test]
+async fn imported_players_see_the_leagues_they_played_in() {
+    let app = TestApp::new();
+    let (amy, bob, cat) = {
+        let mut conn = app.state.db.lock();
+        conn.execute_batch("DELETE FROM pools; DELETE FROM tournaments;").unwrap();
+        import::run(&mut conn, manifest()).unwrap();
+        // The dump has a made-up digest, which cannot sign anyone in.
+        let user = |name| users::find_by_username(&conn, name).unwrap().unwrap();
+        (user("amy_b"), user("bob"), user("cat"))
+    };
+    let bob = {
+        let digest = bcrypt::hash(common::PASSWORD, 4).unwrap();
+        users::activate(&app.state.db.lock(), bob.id, &digest).unwrap()
+    };
+    let leagues = async |user| {
+        let pools = app.get("/api/v1/pools", user).await.json;
+        let title = |pool: &serde_json::Value| format!("{} {}", pool["tournament"], pool["name"]);
+        pools.as_array().unwrap().iter().map(title).collect::<Vec<_>>()
+    };
+    // Bob needs no invitation to the past, but does not see the other leagues.
+    assert_eq!(leagues(&bob).await, ["\"Euro 2024\" null"]);
+    assert_eq!(leagues(&amy).await.len(), 3);
+    assert!(leagues(&cat).await.is_empty());
+
+    let own = pools::visible_to(&app.state.db.lock(), &bob).unwrap().swap_remove(0);
+    let ranking = app.get(format!("/api/v1/ranking?pool={}", own.id), &bob).await;
+    assert_eq!(ranking.json["entries"][0]["user"]["username"], "bob");
+    let foreign = app.get(format!("/api/v1/ranking?pool={}", own.id + 1), &bob).await;
+    assert_eq!(foreign.status, StatusCode::NOT_FOUND);
 }
 
 #[test]

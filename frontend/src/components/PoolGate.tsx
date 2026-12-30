@@ -10,11 +10,13 @@ export function DefaultPool() {
   return <Navigate to={path(pathname) + search} replace />
 }
 
-// Shows the pages of a pool once it is known which one they are about.
+// Shows the pages of a pool once it is known which one they are about. One that the viewer
+// cannot see, for instance because they have just declined the invitation, leads home.
 export default function PoolGate() {
   const { data: pools, isError } = usePools()
   const pool = useCurrentPool()
   if (pools?.length === 0) return <Navigate to="/tournaments" replace />
   if (pool) return <Outlet />
-  return isError || pools ? <ErrorBox /> : <Loading />
+  if (pools) return <Navigate to="/" replace />
+  return isError ? <ErrorBox /> : <Loading />
 }

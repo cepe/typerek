@@ -99,12 +99,16 @@ export default function MatchPage() {
           <LockToggle match={match} />
         </div>
         <div className="card-body">
-          {!match.started && <p className="mb-3 text-sm text-muted">Wybierz swój typ, klikając w kurs:</p>}
+          {!match.started && (
+            <p className="mb-3 text-sm text-muted">
+              {pool?.joined ? 'Wybierz swój typ, klikając w kurs:' : 'Typują tylko uczestnicy tej ligi.'}
+            </p>
+          )}
           <BetGrid
             match={match}
             myAnswer={match.my_answer}
             pending={placeBet.isPending}
-            onBet={(result) => placeBet.mutate({ matchId: match.id, result })}
+            onBet={pool?.joined ? (result) => placeBet.mutate({ matchId: match.id, result }) : undefined}
           />
           <BetError placeBet={placeBet} />
         </div>

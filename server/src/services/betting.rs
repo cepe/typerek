@@ -7,8 +7,7 @@ use super::{Error, Result};
 use crate::domain::{Answer, Bet, Pool, User};
 use crate::store::{answers, matches, participations};
 
-/// Records the user's bet, replacing an earlier one. The first bet makes the user a
-/// participant of the pool.
+/// Records the bet of a participant of the pool, replacing an earlier one.
 pub fn place_bet(
     conn: &mut Connection,
     pool: &Pool,
@@ -24,7 +23,7 @@ pub fn place_bet(
     if locked && user.settings.bet_lock {
         return Err(Error::BetLocked);
     }
-    participations::join(&tx, pool.id, user.id)?;
+    participations::find(&tx, pool.id, user.id)?.ok_or(Error::NotInPool)?;
     let answer = Answer { match_id, user_id: user.id, bet, locked };
     answers::save(&tx, pool.id, &answer)?;
     tx.commit()?;

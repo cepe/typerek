@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
 import {
-  useAddPlayer,
   useChangeRoles,
   useCreateInvitation,
   useDeleteUser,
+  useInvitePlayer,
+  useInvitePlayersOf,
   usePools,
   useResendInvitation,
   useSetFin,
@@ -16,7 +17,7 @@ import { apiErrorMessage } from '@/api/client'
 import { ErrorBox, Loading } from '@/components/Status'
 import Alert from '@/components/Alert'
 import PoolLink from '@/components/PoolLink'
-import type { InvitationCreated, User } from '@/api/types'
+import type { InvitationCreated, Pool, User } from '@/api/types'
 import { poolTitle, useCurrentPool } from '@/lib/pool'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
@@ -24,18 +25,24 @@ function StatusBadge({ user }: { user: User }) {
   return user.active ? (
     <span className="badge badge-success">Aktywny</span>
   ) : (
-    <span className="badge badge-warning">Zaproszony</span>
+    <span className="badge badge-warning">Bez hasła</span>
   )
 }
 
+// Whether the user takes part and has settled up, which only participants can.
 function FinToggle({ user, onError }: { user: User; onError: (error: unknown) => void }) {
   const setFin = useSetFin()
+  if (user.fin === null) {
+    return user.invited ? (
+      <span className="badge badge-warning">Zaproszony</span>
+    ) : (
+      <span className="badge bg-surface text-muted">Nie gra</span>
+    )
+  }
   return (
     <button type="button" title="Kliknij, aby przełączyć" disabled={setFin.isPending} onClick={() => setFin.mutate({ id: user.id, fin: !user.fin }, { onError })}>
       {user.fin ? (
         <span className="badge badge-success cursor-pointer">Potwierdzony</span>
-      ) : user.fin === null ? (
-        <span className="badge cursor-pointer bg-surface text-muted">Nie gra</span>
       ) : (
         <span className="badge badge-danger cursor-pointer">Niepotwierdzony</span>
       )}
@@ -70,6 +77,38 @@ function RoleToggles({ user, onError }: { user: User; onError: (error: unknown) 
   )
 }
 
+// Invites everyone from another league, such as the previous edition. The key resets it when
+// the page moves to another pool.
+function InvitePlayersOf({ pools, onError }: { pools: Pool[]; onError: (error: unknown) => void }) {
+  const invite = useInvitePlayersOf()
+  const [from, setFrom] = useState(pools[0].id)
+  const onClick = () => {
+    const source = pools.find(({ id }) => id === from)
+    if (!source || !window.confirm(`Zaprosić wszystkich graczy z: ${poolTitle(source)}?`)) return
+    invite.mutate(from, { onError })
+  }
+  return (
+    <div className="mt-4 border-t border-line pt-4">
+      <label className="label" htmlFor="invite-from">Zaproś graczy z innej ligi</label>
+      <div className="flex flex-wrap items-center gap-3">
+        <select id="invite-from" className="field w-auto" value={from} onChange={(e) => setFrom(Number(e.target.value))}>
+          {pools.map((pool) => (
+            <option key={pool.id} value={pool.id}>{poolTitle(pool)}</option>
+          ))}
+        </select>
+        <button type="button" className="btn btn-outline btn-sm" disabled={invite.isPending} onClick={onClick}>
+          Zaproś wszystkich
+        </button>
+      </div>
+      {invite.isSuccess && (
+        <p role="status" className="mt-2 text-sm text-muted">
+          Nowe zaproszenia: {invite.data.invited}. Gracze zobaczą je po zalogowaniu, a osobom bez hasła wyślij link z listy.
+        </p>
+      )}
+    </div>
+  )
+}
+
 // Opens the list for the newest pool the viewer may invite to, whether or not they play in
 // it. Works for admins without any tournament too, so that people can be invited first.
 export function NewestPoolUsers() {
@@ -92,10 +131,11 @@ export default function UsersPage() {
   const pool = useCurrentPool()
   const createInvitation = useCreateInvitation()
   const resend = useResendInvitation()
-  const addPlayer = useAddPlayer()
+  const invitePlayer = useInvitePlayer()
   const deleteUser = useDeleteUser()
   const [username, setUsername] = useState('')
-  const [created, setCreated] = useState<(InvitationCreated & { purpose: string }) | null>(null)
+  const [toPool, setToPool] = useState(true)
+  const [created, setCreated] = useState<InvitationCreated | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const createdRef = useRef<HTMLElement>(null)
@@ -109,38 +149,44 @@ export default function UsersPage() {
     if (created) createdRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [created])
 
-  const invitationTo = pool?.open ? `Zaproszenie do: ${poolTitle(pool)}` : 'Zaproszenie'
-  const onAdd = (id: number) => {
+  const showLink = async (request: Promise<InvitationCreated>) => {
     setError(null)
-    addPlayer.mutate(id, { onError: showError })
+    try {
+      setCreated(await request)
+      setCopied(false)
+      return true
+    } catch (err) {
+      showError(err)
+      return false
+    }
+  }
+
+  // Someone without a password cannot sign in to see the invitation, so they get a link.
+  const onInvite = async (user: User) => {
+    setError(null)
+    try {
+      await invitePlayer.mutateAsync({ id: user.id, invited: true })
+    } catch (err) {
+      showError(err)
+      return
+    }
+    if (!user.active && (isAdmin || !user.admin)) await showLink(resend.mutateAsync(user.id))
+  }
+  const onWithdraw = (id: number) => {
+    setError(null)
+    // The link would no longer lead to the league.
+    if (created?.user.id === id) setCreated(null)
+    invitePlayer.mutate({ id, invited: false }, { onError: showError })
   }
 
   const onCreate = async (event: FormEvent) => {
     event.preventDefault()
-    setError(null)
-    try {
-      const result = await createInvitation.mutateAsync(username)
-      setCreated({ ...result, purpose: invitationTo })
-      setUsername('')
-      setCopied(false)
-    } catch (err) {
-      setError(apiErrorMessage(err))
-    }
+    if (await showLink(createInvitation.mutateAsync({ username, toPool }))) setUsername('')
   }
 
   const onResend = async ({ id, active, username: name }: User) => {
-    const question = active
-      ? `Wygenerować link do zmiany hasła dla ${name}?`
-      : 'Czy na pewno chcesz wygenerować ponownie link z zaproszeniem?'
-    if (!window.confirm(question)) return
-    setError(null)
-    try {
-      const result = await resend.mutateAsync(id)
-      setCreated({ ...result, purpose: active ? 'Zmiana hasła' : invitationTo })
-      setCopied(false)
-    } catch (err) {
-      setError(apiErrorMessage(err))
-    }
+    if (active && !window.confirm(`Wygenerować link do zmiany hasła dla ${name}?`)) return
+    await showLink(resend.mutateAsync(id))
   }
 
   // The list is long, so the message at the top may be out of sight.
@@ -161,6 +207,9 @@ export default function UsersPage() {
     setCopied(true)
     window.setTimeout(() => setCopied(false), 2000)
   }
+
+  // The players of a tournament that is over make a good start for the next one.
+  const others = pools?.filter((other) => other.id !== pool?.id && other.players > 0) ?? []
 
   if (pool && !pool.can_invite) return <Navigate to="/" replace />
 
@@ -186,7 +235,7 @@ export default function UsersPage() {
       )}
 
       {pool && !pool.open && (
-        <p className="mb-4 text-sm text-muted">Ten turniej już się skończył: zaproszenie założy konto, ale nie doda do ligi.</p>
+        <p className="mb-4 text-sm text-muted">Ten turniej już się skończył. Można założyć komuś konto, ale nie zaprosić do ligi.</p>
       )}
       {error && (
         <Alert kind="alert" onClose={() => setError(null)}>
@@ -213,12 +262,26 @@ export default function UsersPage() {
               Generuj zaproszenie
             </button>
           </div>
+          {pool?.open && (
+            <label className="mt-3 flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={toPool} onChange={(event) => setToPool(event.target.checked)} />
+              Zaproś od razu do ligi: {poolTitle(pool)}
+            </label>
+          )}
         </form>
+        {pool?.open && others.length > 0 && <InvitePlayersOf key={pool.id} pools={others} onError={showError} />}
       </section>
 
       {created && (
         <section ref={createdRef} className="card card-body mb-8">
-          <p className="mb-2 text-muted">{created.purpose} · {created.user.username}. Link działa 72 godziny:</p>
+          <p className="mb-2 text-muted">
+            {created.pool
+              ? `Zaproszenie do: ${poolTitle(created.pool)}`
+              : created.user.active
+                ? 'Zmiana hasła'
+                : 'Zaproszenie do Typerka, bez ligi'}{' '}
+            · {created.user.username}. Link działa 72 godziny:
+          </p>
           <div className="overflow-hidden rounded-lg border border-line bg-surface">
             <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
               <span className="text-xs font-semibold text-muted">Link aktywacyjny</span>
@@ -249,7 +312,7 @@ export default function UsersPage() {
           <div className="user-head">
             <span>Użytkownik</span>
             <span>Stan konta</span>
-            <span>Potwierdzenie</span>
+            <span>Udział</span>
             <span className="justify-self-end">Akcje</span>
           </div>
           <div className="divide-y divide-line/60">
@@ -271,15 +334,20 @@ export default function UsersPage() {
                   <FinToggle user={user} onError={showError} />
                 </div>
                 <div className="ur-actions">
-                  {pool && user.active && user.fin === null && (
-                    <button type="button" className="btn-action" disabled={addPlayer.isPending} onClick={() => onAdd(user.id)}>
-                      <i className="fas fa-plus" aria-hidden="true" /> Dodaj
+                  {pool?.open && user.fin === null && !user.invited && (
+                    <button type="button" className="btn-action" disabled={invitePlayer.isPending} onClick={() => onInvite(user)}>
+                      <i className="fas fa-plus" aria-hidden="true" /> Zaproś
+                    </button>
+                  )}
+                  {pool && user.invited && (
+                    <button type="button" className="btn-action" disabled={invitePlayer.isPending} onClick={() => onWithdraw(user.id)}>
+                      <i className="fas fa-xmark" aria-hidden="true" /> Cofnij
                     </button>
                   )}
                   {/* The link sets a password, so for active accounts only admins get one. */}
                   {me?.id !== user.id && (isAdmin || (!user.active && !user.admin)) && (
                     <button type="button" className="btn-action" onClick={() => onResend(user)}>
-                      <i className="fas fa-arrows-rotate" aria-hidden="true" /> {user.active ? 'Hasło' : 'Nowy link'}
+                      <i className="fas fa-arrows-rotate" aria-hidden="true" /> {user.active ? 'Hasło' : 'Link'}
                     </button>
                   )}
                   {me?.id !== user.id && isAdmin && (

@@ -1,6 +1,6 @@
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 
-use crate::domain::Pool;
+use crate::domain::{Pool, User};
 
 const SELECT: &str = "SELECT pools.*, tournaments.name AS tournament
                       FROM pools JOIN tournaments ON tournaments.id = pools.tournament_id";
@@ -13,6 +13,21 @@ fn from_row(row: &Row<'_>) -> Result<Pool> {
         name: row.get("name")?,
         rewarded_positions: row.get("rewarded_positions")?,
     })
+}
+
+/// Whether user ?1 may know about a pool: they take part, are invited or help to run it. For
+/// administrators, marked by ?2, that is always so.
+const VISIBLE: &str = "(?2
+    OR pools.id IN (SELECT pool_id FROM participations WHERE user_id = ?1)
+    OR pools.id IN (SELECT pool_id FROM pool_invitations WHERE user_id = ?1)
+    OR pools.id IN (SELECT pool_id FROM inviters WHERE user_id = ?1)
+    OR pools.tournament_id IN (SELECT tournament_id FROM scorekeepers WHERE user_id = ?1))";
+
+/// The pools the user may know about, newest first.
+pub fn visible_to(conn: &Connection, user: &User) -> Result<Vec<Pool>> {
+    conn.prepare_cached(&format!("{SELECT} WHERE {VISIBLE} ORDER BY pools.id DESC"))?
+        .query_map(params![user.id, user.admin], from_row)?
+        .collect()
 }
 
 /// Every pool, newest first.
@@ -31,12 +46,6 @@ pub fn of_tournament(conn: &Connection, tournament_id: i64) -> Result<Vec<Pool>>
 pub fn find(conn: &Connection, id: i64) -> Result<Option<Pool>> {
     conn.prepare_cached(&format!("{SELECT} WHERE pools.id = ?"))?
         .query_row([id], from_row)
-        .optional()
-}
-
-pub fn newest(conn: &Connection) -> Result<Option<Pool>> {
-    conn.prepare_cached(&format!("{SELECT} ORDER BY pools.id DESC LIMIT 1"))?
-        .query_row([], from_row)
         .optional()
 }
 

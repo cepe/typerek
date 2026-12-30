@@ -57,13 +57,20 @@ async fn inviters_run_only_their_own_league() {
     let (admin, amy, bob) = (app.admin(), app.user("amy"), app.user("bob"));
     let friends = app.pool("Euro 2028", Some("friends"));
     grant(&app, &admin, &amy, friends.id, json!({ "inviter": true })).await;
+    let former = users::invite(&app.state.db.lock(), "former", None).unwrap();
+    // Those who run a league can join it without an invitation.
+    let join = format!("/api/v1/pools/{}/join", friends.id);
+    assert_eq!(app.send(Method::POST, join, &amy, Value::Null).await.status, StatusCode::OK);
 
-    let body = json!({ "username": "newbie", "fin": true });
+    let body = json!({ "username": "newbie", "fin": true, "from": 1 });
     let requests = [
         (Method::GET, "/api/v1/users".to_owned()),
         (Method::POST, "/api/v1/users".to_owned()),
-        (Method::POST, format!("/api/v1/users/{}/join", bob.id)),
-        (Method::PATCH, format!("/api/v1/users/{}/fin", bob.id)),
+        (Method::POST, "/api/v1/users/invite-players".to_owned()),
+        (Method::POST, format!("/api/v1/users/{}/invitation", bob.id)),
+        (Method::DELETE, format!("/api/v1/users/{}/invitation", bob.id)),
+        (Method::PATCH, format!("/api/v1/users/{}/fin", amy.id)),
+        (Method::POST, format!("/api/v1/users/{}/resend-invitation", former.id)),
     ];
     for (method, path) in requests {
         let send =
@@ -71,7 +78,7 @@ async fn inviters_run_only_their_own_league() {
         assert_eq!(send(1).await.status, StatusCode::FORBIDDEN, "{path}");
         assert!(send(friends.id).await.status.is_success(), "{path}");
     }
-    // Only bob: amy does not have to play, and the new user has not accepted yet.
+    // Only amy, as nobody else has accepted yet.
     assert_eq!(player_count(&app, friends.id), 1);
 
     let pools = app.get("/api/v1/pools", &amy).await.json;
@@ -154,6 +161,10 @@ async fn scorekeepers_manage_the_matches_of_their_tournament() {
     let deleted = app.send(Method::DELETE, path, &amy, Value::Null).await;
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
 
+    // She does not even know about the other tournament until she takes part.
+    let hidden = app.get(format!("/api/v1/matches?pool={}", other.id), &amy).await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    app.join(&other, &amy);
     for (method, path, body) in [
         (Method::PUT, format!("/api/v1/matches/{foreign}?pool={}", other.id), result.clone()),
         (Method::POST, format!("/api/v1/matches?pool={}", other.id), new),

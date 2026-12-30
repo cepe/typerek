@@ -19,18 +19,22 @@ docker compose run --rm -e TYPEREK_ADMIN_USERNAME=admin -e TYPEREK_ADMIN_PASSWOR
 docker compose up -d        # http://localhost:8000
 ```
 
-Sign in, add a tournament under *Turnieje* and its matches under *Mecze*. Players join a
-tournament by accepting an invitation to it, which names the league, or placing their first
-bet in it. They see the tournaments they took part in and those they can still join, until a
-week after the last match. Of the leagues of one tournament they see only their own, once
-they have joined it. Administrators see everything. This only tidies up the lists: a direct
-link opens any league, and betting in it means joining.
+Sign in, add a tournament under *Turnieje*, its matches under *Mecze* and invite the players
+under *Zaproszenia*. There are two kinds of invitations:
 
-Only administrators add tournaments, delete accounts and reset passwords. Under
-*Zaproszenia* they can let others help:
+- **To Typerek**: a link with which a new person sets a password. It can lead right to a
+  league too.
+- **To a league**, a group of players in one tournament: people who have an account see it
+  after signing in, and join or decline. All players of another league, such as the previous
+  edition, can be invited at once.
 
-- **Zaprasza**, for one league: invites new people, adds existing players and confirms that
-  they have settled up.
+Only administrators and those who invite to a league can join it without an invitation.
+Players see only the leagues they take part in, are invited to or help to run. Administrators
+see everything, and only they add tournaments, delete accounts and reset passwords. They can
+let others help:
+
+- **Zaprasza**, for one league: invites people and confirms that they have settled up. Give it
+  to people you trust: they can get a link for any account that has no password yet.
 - **Mecze i wyniki**, for a whole tournament, as its leagues share the matches: adds, edits
   and deletes matches, and enters the results.
 

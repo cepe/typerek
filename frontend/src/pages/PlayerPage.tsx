@@ -22,7 +22,7 @@ export default function PlayerPage() {
         <i className="fas fa-user text-brand" aria-hidden="true" /> {username}
       </h1>
       {data.seasons.length === 0 && (
-        <div className="card card-body text-center text-muted">Brak wyników. Pojawią się po pierwszym zakończonym meczu.</div>
+        <div className="card card-body text-center text-muted">Brak wyników do pokazania.</div>
       )}
       <ol className="card divide-y divide-line/60 overflow-hidden">
         {data.seasons.map((season) => (

@@ -4,6 +4,7 @@ pub mod answers;
 pub mod matches;
 pub mod outbox;
 pub mod participations;
+pub mod pool_invitations;
 pub mod pools;
 pub mod reminders;
 pub mod roles;
@@ -23,6 +24,7 @@ pub use timestamp::Timestamp;
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/001_init.sql"),
     include_str!("../../migrations/002_roles.sql"),
+    include_str!("../../migrations/003_pool_invitations.sql"),
 ];
 
 /// The application's single database connection. Requests hold it for about a

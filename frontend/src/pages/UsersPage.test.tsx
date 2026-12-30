@@ -7,10 +7,12 @@ import UsersPage, { NewestPoolUsers } from './UsersPage'
 
 const { viewer, post } = vi.hoisted(() => ({
   viewer: { isAdmin: false, user: { id: 1 } },
-  post: vi.fn(async (_path: string, _body?: unknown) => ({ user: { username: 'new' }, url: 'http://link', token: 't' })),
+  post: vi.fn(async (_path: string, _body?: unknown) => ({
+    user: { username: 'new' }, pool: { id: 8, tournament: 'Euro 2028', name: 'mine' }, url: 'http://link', token: 't',
+  })),
 }))
 const user = (id: number, username: string, active: boolean, fin: boolean | null, admin = false) => ({
-  id, username, active, fin, admin, inviter: false, scorekeeper: false, invited_by: null,
+  id, username, active, fin, admin, invited: false, inviter: false, scorekeeper: false, invited_by: null,
 })
 const users = [user(2, 'Player', true, false), user(3, 'Former', false, null), user(4, 'Elsewhere', true, null), user(5, 'Boss', false, null, true)]
 const pools = [{ id: 9, tournament: 'Euro 2028', name: 'other' }, { id: 8, tournament: 'Euro 2028', name: 'mine' }]
@@ -18,7 +20,7 @@ const pools = [{ id: 9, tournament: 'Euro 2028', name: 'other' }, { id: 8, tourn
 vi.mock('@/api/client', () => ({
   default: {
     get: async (path: string) =>
-      path === '/pools' ? pools.map((pool) => ({ ...pool, open: true, can_invite: viewer.isAdmin || pool.id === 8 })) : users,
+      path === '/pools' ? pools.map((pool) => ({ ...pool, open: true, players: 0, can_invite: viewer.isAdmin || pool.id === 8 })) : users,
     post,
   },
   apiErrorMessage: String,
@@ -55,9 +57,9 @@ it('shows those who invite people their own league and no way into active accoun
   await open(false)
   expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Euro 2028 · mine'])
   expect(actions('Player')).toHaveLength(1)
-  expect(actions('Former')).toContain('Nowy link')
-  expect(actions('Elsewhere')).toContain('Dodaj')
-  expect(actions('Boss')).toHaveLength(1)
+  expect(actions('Former')).toEqual(['Zaproś', 'Link'])
+  expect(actions('Elsewhere')).toEqual(['Zaproś'])
+  expect(actions('Boss')).toEqual(['Zaproś'])
 })
 
 it('lets administrators give roles, reset passwords and delete accounts', async () => {
@@ -71,6 +73,14 @@ it('invites to the league on the page', async () => {
   await open(false)
   fireEvent.change(screen.getByLabelText('Login'), { target: { value: 'new' } })
   fireEvent.click(screen.getByText('Generuj zaproszenie'))
-  await waitFor(() => expect(post).toHaveBeenCalledWith('/users?pool=8', { username: 'new' }))
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/users?pool=8', { username: 'new', to_pool: true }))
   expect(await screen.findByText(/Zaproszenie do: Euro 2028 · mine · new/)).toBeTruthy()
+})
+
+it('gives a link right away when inviting someone who has no password', async () => {
+  await open(false)
+  fireEvent.click(within(screen.getByText('Former').closest<HTMLElement>('.user-row')!).getByText('Zaproś'))
+  await waitFor(() => expect(post.mock.calls.map(([path]) => path)).toEqual([
+    '/users/3/invitation?pool=8', '/users/3/resend-invitation?pool=8',
+  ]))
 })

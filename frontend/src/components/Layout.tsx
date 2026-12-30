@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useMatch, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
 import { usePools, useRanking } from '@/api/hooks'
+import PoolInvitation from '@/components/PoolInvitation'
 import { pointsDisplay } from '@/lib/format'
 import { poolTitle, useCurrentPool, usePoolScope } from '@/lib/pool'
 
@@ -119,7 +120,12 @@ export default function Layout({ children }: { children: ReactNode }) {
         </nav>
       </header>
 
-      <main className="container-app flex-1 py-6">{children}</main>
+      <main className="container-app flex-1 py-6">
+        {pools?.filter(({ invited }) => invited).map((invitedTo) => (
+          <PoolInvitation key={invitedTo.id} pool={invitedTo} />
+        ))}
+        {children}
+      </main>
 
       <footer className="border-t border-line/70 py-4 text-center text-xs text-muted">
         Typerek{pool && ` · ${poolTitle(pool)}`}
