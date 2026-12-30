@@ -15,24 +15,10 @@ import PlayerPage from '@/pages/PlayerPage'
 import MatchNewPage from '@/pages/MatchNewPage'
 import UsersPage from '@/pages/UsersPage'
 import UserProfilePage from '@/pages/UserProfilePage'
-import PoolGate from '@/components/PoolGate'
+import PoolGate, { DefaultPool } from '@/components/PoolGate'
 import PwaReloadPrompt from '@/components/PwaReloadPrompt'
 import { useWebMcp } from '@/webmcp/useWebMcp'
 import { usePushSync } from '@/lib/usePushSubscription'
-
-// The pages of a pool, used both under /pools/:poolId and, for the newest pool, without
-// a prefix.
-const poolRoutes = (
-  <Route element={<PoolGate />}>
-    <Route path="matches" element={<MatchesPage />} />
-    <Route path="matches/new" element={<MatchNewPage />} />
-    <Route path="matches/:id" element={<MatchPage />} />
-    <Route path="matches/:id/edit" element={<MatchEditPage />} />
-    <Route path="ranking" element={<RankingPage />} />
-    <Route path="ranking/virtual/:key" element={<VirtualPlayerPage />} />
-    <Route path="users/:id" element={<UserProfilePage />} />
-  </Route>
-)
 
 export default function App() {
   useWebMcp()
@@ -49,11 +35,21 @@ export default function App() {
         <Route element={<ProtectedRoute />}>
           <Route path="/" element={<Navigate to="/matches" replace />} />
           <Route path="/info" element={<HomePage />} />
-          <Route path="/pools/:poolId">
+          <Route path="/pools/:poolId" element={<PoolGate />}>
             <Route index element={<Navigate to="matches" replace />} />
-            {poolRoutes}
+            <Route path="matches" element={<MatchesPage />} />
+            <Route path="matches/new" element={<MatchNewPage />} />
+            <Route path="matches/:id" element={<MatchPage />} />
+            <Route path="matches/:id/edit" element={<MatchEditPage />} />
+            <Route path="ranking" element={<RankingPage />} />
+            <Route path="ranking/virtual/:key" element={<VirtualPlayerPage />} />
+            <Route path="users/:id" element={<UserProfilePage />} />
           </Route>
-          {poolRoutes}
+          <Route element={<PoolGate />}>
+            {['/matches/*', '/ranking/*', '/users/:id'].map((path) => (
+              <Route key={path} path={path} element={<DefaultPool />} />
+            ))}
+          </Route>
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/admin/push" element={<AdminPushPage />} />
           <Route path="/users" element={<UsersPage />} />

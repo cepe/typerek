@@ -30,8 +30,8 @@ struct VirtualPlayer {
 }
 
 impl VirtualPlayer {
-    fn new(strategy: Strategy, finished: &[Match]) -> Self {
-        let tally = strategy.tally(finished);
+    fn new(strategy: Strategy, matches: &[Match]) -> Self {
+        let tally = strategy.tally(matches);
         Self {
             key: strategy.key(),
             username: strategy.username(),

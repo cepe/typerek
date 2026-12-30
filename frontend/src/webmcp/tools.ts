@@ -1,7 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query'
 import api, { ApiClientError, apiErrorMessage, getToken } from '@/api/client'
-import { queryKeys } from '@/api/hooks'
+import { poolsQuery, queryKeys } from '@/api/hooks'
 import type { BetType } from '@/api/types'
+import { defaultPool, poolScope } from '@/lib/pool'
 import type { ToolDescriptor, ToolResponse } from './types'
 
 // Tool handlers act as the signed-in user: they reuse the JWT the SPA keeps in
@@ -31,13 +32,18 @@ async function authed(fn: () => Promise<unknown>): Promise<ToolResponse> {
 }
 
 export function createTools(queryClient: QueryClient): ToolDescriptor[] {
+  // The tools are about the pool the app opens by default, whatever page is shown.
+  const inPool = async (path: string) => {
+    const pool = defaultPool(await queryClient.fetchQuery(poolsQuery))
+    return poolScope(pool?.id.toString()).api(path)
+  }
   return [
     {
       name: 'list_matches',
       description:
         'List all matches in the Typerek betting pool, split into not_finished (upcoming or in progress; betting is open until a match starts) and finished. Each match has id, team_a, team_b, start time, started/finished flags, final result goals (result_a/result_b, null until finished), odds per bet type, and my_answer — your current bet, or null.',
       inputSchema: NO_INPUT,
-      execute: () => authed(() => api.get('/matches')),
+      execute: () => authed(async () => api.get(await inPool('/matches'))),
     },
     {
       name: 'get_match',
@@ -50,7 +56,7 @@ export function createTools(queryClient: QueryClient): ToolDescriptor[] {
       },
       execute: (args) => {
         const { match_id } = args as { match_id: number }
-        return authed(() => api.get(`/matches/${match_id}`))
+        return authed(async () => api.get(await inPool(`/matches/${match_id}`)))
       },
     },
     {
@@ -58,14 +64,14 @@ export function createTools(queryClient: QueryClient): ToolDescriptor[] {
       description:
         'Current leaderboard. Returns { entries, rewarded_positions, perfect_score }: entries lists position, user, points and prediction accuracy per player; rewarded_positions is how many top places win a prize; perfect_score is the most points obtainable so far (a flawless tipster).',
       inputSchema: NO_INPUT,
-      execute: () => authed(() => api.get('/ranking')),
+      execute: () => authed(async () => api.get(await inPool('/ranking'))),
     },
     {
       name: 'get_ranking_history',
       description:
         'Leaderboard history: for each player, their position and points after every finished match, plus the list of those matches.',
       inputSchema: NO_INPUT,
-      execute: () => authed(() => api.get('/ranking/history')),
+      execute: () => authed(async () => api.get(await inPool('/ranking/history'))),
     },
     {
       name: 'get_user_profile',
@@ -78,7 +84,7 @@ export function createTools(queryClient: QueryClient): ToolDescriptor[] {
       },
       execute: (args) => {
         const { user_id } = args as { user_id: number }
-        return authed(() => api.get(`/users/${user_id}`))
+        return authed(async () => api.get(await inPool(`/users/${user_id}`)))
       },
     },
     {
@@ -101,7 +107,7 @@ export function createTools(queryClient: QueryClient): ToolDescriptor[] {
         const { match_id, result } = args as { match_id: number; result: BetType }
         if (!getToken()) return err(SIGN_IN_MESSAGE)
         try {
-          const answer = await api.put(`/matches/${match_id}/bet`, { result })
+          const answer = await api.put(await inPool(`/matches/${match_id}/bet`), { result })
           await Promise.all([
             queryClient.invalidateQueries({ queryKey: queryKeys.matches }),
             queryClient.invalidateQueries({ queryKey: queryKeys.match(match_id) }),
@@ -132,7 +138,7 @@ export function createTools(queryClient: QueryClient): ToolDescriptor[] {
       description:
         'Full bets history of every player: all matches that have already started, oldest first, each with participants — every active player and their bet (null if they did not bet) — plus your own my_answer. Bets on matches that have not started yet are private and not included.',
       inputSchema: NO_INPUT,
-      execute: () => authed(() => api.get('/bets')),
+      execute: () => authed(async () => api.get(await inPool('/bets'))),
     },
   ]
 }

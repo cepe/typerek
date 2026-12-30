@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use chrono::{TimeDelta, Utc};
-use futures_util::{StreamExt, stream};
+use futures_util::{FutureExt, StreamExt, stream};
 use tokio::sync::{Notify, oneshot};
 use tokio::time::timeout;
 
@@ -28,32 +28,39 @@ impl WorkerSignal {
     }
 }
 
-/// Delivers queued messages as they appear, until `stop` is sent or dropped. Without
-/// VAPID keys they are discarded, so that enabling push later releases no backlog.
-pub async fn run_worker(app: AppState, mut stop: oneshot::Receiver<()>) -> Result<()> {
+/// Delivers queued messages as they appear, until `stop` is sent or dropped. Expired
+/// ones are discarded, and without VAPID keys all are, so that enabling push later releases no backlog.
+pub async fn run_worker(app: AppState, stop: oneshot::Receiver<()>) -> Result<()> {
+    let stop = stop.map(|_| ()).shared();
     let client = app.config.vapid.as_ref().map(PushClient::new).transpose()?;
     if client.is_none() {
         tracing::warn!("VAPID_PRIVATE_KEY is not set, push notifications are disabled");
     }
     loop {
-        if let Err(error) = deliver_due(&app, client.as_ref()).await {
+        if let Err(error) = deliver_due(&app, client.as_ref(), stop.clone()).await {
             tracing::error!(%error, "cannot process the push outbox");
         }
         tokio::select! {
-            _ = &mut stop => return Ok(()),
+            () = stop.clone() => return Ok(()),
             // The poll picks up retries; new messages wake the worker at once.
             _ = timeout(POLL_INTERVAL, app.push_signal.0.notified()) => {}
         }
     }
 }
 
-async fn deliver_due(app: &App, client: Option<&PushClient>) -> Result<()> {
+/// Once `stop` completes, starts no more deliveries but finishes those under way.
+async fn deliver_due(
+    app: &App,
+    client: Option<&PushClient>,
+    stop: impl Future<Output = ()>,
+) -> Result<()> {
     let due = outbox::due(&app.db.lock(), Utc::now())?;
     stream::iter(due)
+        .take_until(stop)
         .for_each_concurrent(CONCURRENCY, |delivery| async move {
             let outcome = match client {
-                Some(client) => client.deliver(&delivery).await,
-                None => Ok(()),
+                Some(client) if delivery.expires_at > Utc::now() => client.deliver(&delivery).await,
+                _ => Ok(()),
             };
             if let Err(error) = settle(app, &delivery, outcome) {
                 tracing::error!(%error, "cannot record the outcome of a push delivery");

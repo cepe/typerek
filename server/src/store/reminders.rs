@@ -15,6 +15,12 @@ pub fn sent(conn: &Connection, match_id: i64, window_hours: i64) -> Result<HashS
     .collect()
 }
 
+/// Lets the reminders about a match go out again, for its new start.
+pub fn forget(conn: &Connection, match_id: i64) -> Result<()> {
+    conn.prepare_cached("DELETE FROM match_reminders WHERE match_id = ?")?.execute([match_id])?;
+    Ok(())
+}
+
 pub fn mark(
     conn: &Connection,
     participation_id: i64,

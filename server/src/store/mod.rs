@@ -20,8 +20,8 @@ pub use timestamp::Timestamp;
 
 const MIGRATIONS: &[&str] = &[include_str!("../../migrations/001_init.sql")];
 
-/// The application's single database connection. Queries take well under a millisecond
-/// to a few milliseconds, so sharing one connection is simpler than a pool and rules
+/// The application's single database connection. Requests take a few milliseconds,
+/// the summaries of all pools some tens, so sharing one connection is simpler than a pool and rules
 /// out write conflicts.
 pub struct Db(Mutex<Connection>);
 
@@ -51,8 +51,11 @@ impl Db {
     }
 
     fn prepare(mut conn: Connection) -> Result<Self> {
+        // SQLite changes a table by rebuilding it. With the foreign keys enforced, dropping
+        // the old one would delete everything that refers to it.
+        conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
+        migrate(&mut conn, MIGRATIONS)?;
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-        migrate(&mut conn)?;
         Ok(Self(Mutex::new(conn)))
     }
 
@@ -64,18 +67,45 @@ impl Db {
 }
 
 /// Applies the migrations this database has not seen yet; `user_version` counts them.
-fn migrate(conn: &mut Connection) -> Result<()> {
+fn migrate(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
     let version: u32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let applied = version as usize;
     ensure!(
-        applied <= MIGRATIONS.len(),
+        applied <= migrations.len(),
         "database schema {applied} is newer than this binary supports"
     );
-    for (version, sql) in (1..).zip(MIGRATIONS).skip(applied) {
+    for (version, sql) in (1..).zip(migrations).skip(applied) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
+        let dangling = tx.prepare("PRAGMA foreign_key_check")?.exists([])?;
+        ensure!(!dangling, "migration {version} leaves references to missing rows");
         tx.pragma_update(None, "user_version", version)?;
         tx.commit()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rebuilding_a_table_keeps_what_refers_to_it() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let first = "CREATE TABLE a (id INTEGER PRIMARY KEY);
+                     CREATE TABLE b (a_id INTEGER REFERENCES a (id) ON DELETE CASCADE);
+                     INSERT INTO a VALUES (1); INSERT INTO b VALUES (1);";
+        let rebuild = "CREATE TABLE new (id INTEGER PRIMARY KEY, name TEXT);
+                       INSERT INTO new (id) SELECT id FROM a;
+                       DROP TABLE a; ALTER TABLE new RENAME TO a;";
+        let break_reference = "DELETE FROM a;";
+        conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        migrate(&mut conn, &[first, rebuild]).unwrap();
+        let count = |conn: &Connection| {
+            conn.query_row::<i64, _, _>("SELECT count(*) FROM b", [], |row| row.get(0)).unwrap()
+        };
+        assert_eq!(count(&conn), 1);
+        assert!(migrate(&mut conn, &[first, rebuild, break_reference]).is_err());
+        assert!(conn.prepare("SELECT 1 FROM a").unwrap().exists([]).unwrap());
+    }
 }

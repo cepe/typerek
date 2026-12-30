@@ -28,13 +28,15 @@ impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
-        let user_id = parts
+        let token = parts
             .headers
             .get(AUTHORIZATION)
             .and_then(|header| header.to_str().ok()?.strip_prefix("Bearer "))
-            .and_then(|token| app.tokens.verify_access(token))
             .ok_or(ApiError::Unauthorized)?;
-        users::find(&app.db.lock(), user_id)?.map(Self).ok_or(ApiError::Unauthorized)
+        app.tokens
+            .verify_access(token, |id| users::find(&app.db.lock(), id))?
+            .map(Self)
+            .ok_or(ApiError::Unauthorized)
     }
 }
 

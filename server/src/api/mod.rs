@@ -18,7 +18,7 @@ mod ranking;
 mod users;
 
 use axum::Router;
-use axum::extract::{MatchedPath, Request};
+use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
 use axum::middleware::from_fn;
 use axum::routing::{get, patch, post, put};
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
@@ -27,6 +27,9 @@ use tracing::{Level, info_span};
 pub use error::{ApiError, ApiResult};
 
 use crate::app::AppState;
+
+/// Far more than any request needs.
+const MAX_BODY: usize = 16 * 1024;
 
 pub fn router(app: AppState) -> Router {
     Router::new()
@@ -77,6 +80,7 @@ fn api() -> Router<AppState> {
         .route("/push/broadcast", post(push::broadcast))
         .route("/push/reminders", post(push::remind))
         .fallback(|| async { ApiError::NotFound })
+        .layer(DefaultBodyLimit::max(MAX_BODY))
 }
 
 /// Logs the route pattern rather than the path, which may contain an invitation token.

@@ -1,6 +1,7 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
+use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
 use super::extract::{Admin, CurrentUser, Json};
@@ -37,6 +38,21 @@ pub async fn devices(
     Ok(Json(devices.into_iter().map(Into::into).collect()))
 }
 
+/// The push services of the browsers. The server calls whatever address a subscription
+/// has, so it must not accept arbitrary ones.
+const PUSH_SERVICES: [&str; 4] =
+    ["fcm.googleapis.com", "push.services.mozilla.com", "push.apple.com", "notify.windows.com"];
+
+fn is_push_service(endpoint: &str) -> bool {
+    let Ok(url) = Url::parse(endpoint) else { return false };
+    let known = |host: &str| {
+        PUSH_SERVICES.iter().any(|service| {
+            host.strip_suffix(service).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+        })
+    };
+    url.scheme() == "https" && url.port().is_none() && url.host_str().is_some_and(known)
+}
+
 /// The browser's `PushSubscription` with a label for the device.
 #[derive(Deserialize)]
 pub struct SubscribeRequest {
@@ -69,6 +85,9 @@ impl Subscription {
         ];
         for (key, label, value) in fields {
             errors.require_present(Field { key, label }, value);
+        }
+        if !self.endpoint.is_empty() && !is_push_service(&self.endpoint) {
+            errors.add(Field { key: "endpoint", label: "Endpoint" }, "nie jest obsługiwany");
         }
         errors.into_result()
     }

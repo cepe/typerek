@@ -20,7 +20,7 @@ export default function PwaReloadPrompt() {
   return (
     <div
       role="alert"
-      className="fixed inset-x-0 bottom-4 z-50 mx-auto flex max-w-md items-center justify-between gap-3 px-4"
+      className="fixed inset-x-0 bottom-20 z-50 mx-auto flex max-w-md items-center justify-between gap-3 px-4 lg:bottom-4"
     >
       <div className="card flex w-full items-center justify-between gap-3 px-4 py-3">
         <span className="text-sm text-ink">

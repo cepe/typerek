@@ -71,7 +71,8 @@ async fn bets_can_be_changed_until_the_match_starts() {
     assert_eq!(app.query("SELECT count(*) FROM answers"), 1);
     assert_eq!(app.query("SELECT user_id FROM answers JOIN participations ON participations.id = participation_id"), amy.id);
 
-    for closed in [Game::started(), Game::finished((1, 0))] {
+    let known = Game { score: Some((1, 0)), ..Game::upcoming() };
+    for closed in [Game::started(), Game::finished((1, 0)), known] {
         let path = format!("/api/v1/matches/{}/bet", app.game(&closed));
         let bet = app.send(Method::PUT, &path, &amy, json!({ "result": "tie" })).await;
         assert_eq!(bet.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -110,7 +111,9 @@ async fn a_locked_bet_cannot_be_changed_while_the_lock_setting_is_on() {
 async fn admins_edit_matches() {
     let app = TestApp::new();
     let (admin, amy) = (app.admin(), app.user("amy"));
-    let path = format!("/api/v1/matches/{}", app.game(&Game::finished((1, 0))));
+    let game = app.game(&Game::finished((1, 0)));
+    app.answer(game, &amy, "win_a");
+    let path = format!("/api/v1/matches/{game}");
     let put = |user, body| app.send(Method::PUT, &path, user, body);
 
     assert_eq!(put(&amy, json!({ "team_a": "X" })).await.status, StatusCode::FORBIDDEN);
@@ -127,12 +130,16 @@ async fn admins_edit_matches() {
     assert_eq!(cleared.json["finished"], false);
     assert_eq!(cleared.json["odds"]["win_a"], Value::Null);
 
+    // With bets that are public already, betting cannot open again.
+    let reopened = put(&admin, json!({ "start": "2099-06-11T19:00:00Z" })).await;
+    assert_eq!(reopened.status, StatusCode::UNPROCESSABLE_ENTITY);
+
     let invalid = put(&admin, json!({ "team_a": "", "tie": -1, "result_a": 1.5 })).await;
     assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         invalid.json["error"]["message"],
-        "Team a nie może być puste, Tie musi być większe lub równe 0 \
-         oraz Result a musi być liczbą całkowitą"
+        "Drużyna 1 nie może być puste, Kurs X musi być większe lub równe 0 \
+         oraz Wynik drużyny 1 musi być liczbą całkowitą"
     );
     assert_eq!(app.get(&path, &amy).await.json["team_a"], "Czechy");
 }
@@ -172,9 +179,17 @@ async fn admins_add_and_delete_matches() {
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
     assert_eq!(app.query("SELECT count(*) FROM answers"), 0);
 
-    let started = format!("/api/v1/matches/{}", app.game(&Game::started()));
-    let refused = app.send(Method::DELETE, &started, &admin, Value::Null).await;
-    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Once a match has started, only one without bets can go, such as one with a typo in
+    // the date.
+    let started = app.game(&Game::started());
+    app.answer(started, &amy, "tie");
+    for (game, status) in [
+        (started, StatusCode::UNPROCESSABLE_ENTITY),
+        (app.game(&Game::started()), StatusCode::NO_CONTENT),
+    ] {
+        let path = format!("/api/v1/matches/{game}");
+        assert_eq!(app.send(Method::DELETE, path, &admin, Value::Null).await.status, status);
+    }
 }
 
 #[tokio::test]

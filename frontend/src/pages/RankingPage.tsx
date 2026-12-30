@@ -84,7 +84,7 @@ function parseView(param: string | null): View {
 }
 
 export default function RankingPage() {
-  const { data, isLoading, isError } = useRanking()
+  const { data, isLoading } = useRanking()
   const { user } = useAuth()
   const { drzewkoMode, favoriteUserIds, toggleFavorite, virtualPlayers, setVirtualPlayers, seedStrategy, ruleStrategy } =
     useSettings()
@@ -131,7 +131,7 @@ export default function RankingPage() {
   useDocumentTitle('Ranking')
 
   if (isLoading) return <Loading />
-  if (isError || !data) return <ErrorBox />
+  if (!data) return <ErrorBox />
 
   const entries = data.entries
   const perfectScore = data.perfect_score
@@ -432,7 +432,9 @@ export default function RankingPage() {
             <div className="card card-body text-center text-muted">
               {query.trim()
                 ? `Brak zawodników pasujących do „${query.trim()}”.`
-                : 'Nie masz jeszcze ulubionych zawodników do pokazania.'}
+                : data.entries.length === 0
+                  ? 'Nikt jeszcze nie gra.'
+                  : 'Nie masz jeszcze ulubionych zawodników do pokazania.'}
             </div>
           ) : (
           <ul className="card divide-y divide-line/60 overflow-hidden">
@@ -515,7 +517,7 @@ export default function RankingPage() {
                           </span>
                         )}
                       </span>
-                      <span className="block text-xs text-muted">{entry.accuracy} trafień</span>
+                      <span className="block text-xs text-muted">trafienia: {entry.accuracy}</span>
                       {hint && <span className={`block text-xs font-medium ${hint.tone}`}>{hint.text}</span>}
                     </span>
                     {me || virtual ? (

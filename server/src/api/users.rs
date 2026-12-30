@@ -148,7 +148,7 @@ pub async fn destroy(State(app): State<AppState>, _: Admin, Id(id): Id) -> ApiRe
 }
 
 /// Marks the user as settled up for the pool, adding them to it if needed, or takes that
-/// back, removing them again unless they have placed a bet.
+/// back. They stay in the pool either way.
 pub async fn toggle_fin(
     State(app): State<AppState>,
     _: Admin,
@@ -159,12 +159,8 @@ pub async fn toggle_fin(
     let tx = conn.transaction()?;
     let user = users::find(&tx, id)?.ok_or(ApiError::NotFound)?;
     let fin = participations::find(&tx, pool.id, id)?.is_some_and(|p| p.fin);
-    if fin && answers::of_user(&tx, pool.id, id)?.is_empty() {
-        participations::leave(&tx, pool.id, id)?;
-    } else {
-        participations::join(&tx, pool.id, id)?;
-        participations::set_fin(&tx, pool.id, id, !fin)?;
-    }
+    participations::join(&tx, pool.id, id)?;
+    participations::set_fin(&tx, pool.id, id, !fin)?;
     let view = UserView::load(&tx, Some(pool.id), user)?;
     tx.commit()?;
     Ok(Json(view))

@@ -63,7 +63,7 @@ fn ensure_open(
 ) -> Result<(), BettingError> {
     let game =
         matches::find(conn, pool.tournament_id, match_id)?.ok_or(BettingError::MatchNotFound)?;
-    if game.started(now) {
+    if game.started(now) || game.finished() {
         return Err(BettingError::MatchAlreadyStarted);
     }
     Ok(())

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
 import {
   useCreateInvitation,
@@ -11,7 +10,9 @@ import {
 import { apiErrorMessage } from '@/api/client'
 import { ErrorBox, Loading } from '@/components/Status'
 import Alert from '@/components/Alert'
+import PoolLink from '@/components/PoolLink'
 import type { InvitationCreated, User } from '@/api/types'
+import { poolTitle, useCurrentPool } from '@/lib/pool'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
 function StatusBadge({ user }: { user: User }) {
@@ -22,10 +23,10 @@ function StatusBadge({ user }: { user: User }) {
   )
 }
 
-function FinToggle({ user }: { user: User }) {
+function FinToggle({ user, onError }: { user: User; onError: (error: unknown) => void }) {
   const toggle = useToggleFin()
   return (
-    <button type="button" title="Kliknij, aby przełączyć" disabled={toggle.isPending} onClick={() => toggle.mutate(user.id)}>
+    <button type="button" title="Kliknij, aby przełączyć" disabled={toggle.isPending} onClick={() => toggle.mutate(user.id, { onError })}>
       {user.fin ? (
         <span className="badge badge-success cursor-pointer">Potwierdzony</span>
       ) : user.fin === null ? (
@@ -41,6 +42,7 @@ function FinToggle({ user }: { user: User }) {
 export default function UsersPage() {
   const { user: me } = useAuth()
   const { data: users, isLoading, isError } = useUsers()
+  const pool = useCurrentPool()
   const createInvitation = useCreateInvitation()
   const resend = useResendInvitation()
   const deleteUser = useDeleteUser()
@@ -84,9 +86,16 @@ export default function UsersPage() {
     }
   }
 
+  // The list is long, so the message at the top may be out of sight.
+  const showError = (err: unknown) => {
+    setError(apiErrorMessage(err))
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   const onDelete = (id: number) => {
     if (!window.confirm('Czy na pewno chcesz usunąć użytkownika?')) return
-    deleteUser.mutate(id)
+    setError(null)
+    deleteUser.mutate(id, { onError: showError })
   }
 
   const copyLink = async () => {
@@ -154,6 +163,7 @@ export default function UsersPage() {
         <i className="fas fa-users text-brand" aria-hidden="true" /> Lista użytkowników{' '}
         <span className="badge-count">{users?.length ?? 0}</span>
       </h2>
+      {pool && <p className="mb-4 text-sm text-muted">Potwierdzenie dotyczy udziału w: {poolTitle(pool)}</p>}
 
       {isLoading ? (
         <Loading />
@@ -171,9 +181,9 @@ export default function UsersPage() {
             {users.map((user) => (
               <div key={user.id} className="user-row">
                 <div className="ur-user">
-                  <Link to={`/users/${user.id}`} className="block truncate font-semibold text-ink hover:text-brand">
+                  <PoolLink to={`/users/${user.id}`} className="block truncate font-semibold text-ink hover:text-brand">
                     {user.username}
-                  </Link>
+                  </PoolLink>
                   {user.invited_by && (
                     <div className="truncate text-xs text-muted">zaproszony przez {user.invited_by}</div>
                   )}
@@ -182,7 +192,7 @@ export default function UsersPage() {
                   <StatusBadge user={user} />
                 </div>
                 <div className="ur-pay">
-                  <FinToggle user={user} />
+                  <FinToggle user={user} onError={showError} />
                 </div>
                 <div className="ur-actions">
                   {me?.id !== user.id && (

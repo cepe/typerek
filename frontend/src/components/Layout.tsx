@@ -119,7 +119,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <main className="container-app flex-1 py-6">{children}</main>
 
       <footer className="border-t border-line/70 py-4 text-center text-xs text-muted">
-        Typerek &middot; {pool && poolTitle(pool)}
+        Typerek{pool && ` · ${poolTitle(pool)}`}
       </footer>
 
       {/* Mobile bottom tab bar: the two most-used views (Mecze, Ranking) under the

@@ -14,7 +14,7 @@ use crate::app::AppState;
 use crate::betting::{place_bet, set_lock};
 use crate::domain::{Answer, Bet, Match, Odds, Pool, User};
 use crate::push;
-use crate::store::{answers, matches};
+use crate::store::{answers, matches, reminders};
 
 #[derive(Serialize)]
 pub struct MatchList {
@@ -120,8 +120,8 @@ impl MatchPatch {
         let mut errors = ValidationErrors::default();
 
         let teams = [
-            ("team_a", "Team a", &mut game.team_a, self.team_a),
-            ("team_b", "Team b", &mut game.team_b, self.team_b),
+            ("team_a", "Drużyna 1", &mut game.team_a, self.team_a),
+            ("team_b", "Drużyna 2", &mut game.team_b, self.team_b),
         ];
         for (key, label, team, change) in teams {
             if let Some(name) = change {
@@ -132,12 +132,12 @@ impl MatchPatch {
 
         let odds = &mut game.odds;
         let odds = [
-            ("win_a", "Win a", &mut odds.win_a, self.win_a),
-            ("tie", "Tie", &mut odds.tie, self.tie),
-            ("win_b", "Win b", &mut odds.win_b, self.win_b),
-            ("win_tie_a", "Win tie a", &mut odds.win_tie_a, self.win_tie_a),
-            ("win_tie_b", "Win tie b", &mut odds.win_tie_b, self.win_tie_b),
-            ("not_tie", "Not tie", &mut odds.not_tie, self.not_tie),
+            ("win_a", "Kurs 1", &mut odds.win_a, self.win_a),
+            ("tie", "Kurs X", &mut odds.tie, self.tie),
+            ("win_b", "Kurs 2", &mut odds.win_b, self.win_b),
+            ("win_tie_a", "Kurs 1X", &mut odds.win_tie_a, self.win_tie_a),
+            ("win_tie_b", "Kurs X2", &mut odds.win_tie_b, self.win_tie_b),
+            ("not_tie", "Kurs 12", &mut odds.not_tie, self.not_tie),
         ];
         for (key, label, current, change) in odds {
             if let Change::Set(value) = change {
@@ -149,8 +149,8 @@ impl MatchPatch {
         }
 
         let results = [
-            ("result_a", "Result a", &mut game.result_a, self.result_a),
-            ("result_b", "Result b", &mut game.result_b, self.result_b),
+            ("result_a", "Wynik drużyny 1", &mut game.result_a, self.result_a),
+            ("result_b", "Wynik drużyny 2", &mut game.result_b, self.result_b),
         ];
         for (key, label, current, change) in results {
             if let Change::Set(value) = change {
@@ -192,11 +192,20 @@ pub async fn update(
     Id(id): Id,
     Json(patch): Json<MatchPatch>,
 ) -> ApiResult<Json<MatchDetail>> {
+    let now = Utc::now();
     let mut conn = app.db.lock();
     let tx = conn.transaction()?;
     let before = matches::find(&tx, pool.tournament_id, id)?.ok_or(ApiError::NotFound)?;
-    let was_finished = before.finished();
+    let (old_start, was_finished) = (before.start, before.finished());
+    let settled = before.started(now) && answers::any_on_match(&tx, id)?;
     let game = patch.apply_to(before)?;
+    // Everyone's bets are public by now, so betting must not open again.
+    if settled && !game.started(now) {
+        return Err(ApiError::Unprocessable("Mecz już się rozpoczął.".to_owned()));
+    }
+    if game.start != old_start {
+        reminders::forget(&tx, id)?;
+    }
     matches::update(&tx, &game)?;
     // Only entering the result is news; later corrections are not.
     if !was_finished && game.finished() {
@@ -207,7 +216,7 @@ pub async fn update(
     Ok(Json(detail(&conn, &pool, game, &user)?))
 }
 
-/// Deletes a match that has not started, together with the bets on it.
+/// Deletes a match, together with the bets on it as long as it has not started.
 pub async fn destroy(
     State(app): State<AppState>,
     _: Admin,
@@ -216,7 +225,7 @@ pub async fn destroy(
 ) -> ApiResult<StatusCode> {
     let conn = app.db.lock();
     let game = matches::find(&conn, pool.tournament_id, id)?.ok_or(ApiError::NotFound)?;
-    if game.started(Utc::now()) {
+    if game.started(Utc::now()) && answers::any_on_match(&conn, id)? {
         return Err(ApiError::Unprocessable("Mecz już się rozpoczął.".to_owned()));
     }
     matches::delete(&conn, id)?;

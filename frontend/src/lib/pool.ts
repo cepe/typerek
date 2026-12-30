@@ -3,40 +3,41 @@ import { useMatch } from 'react-router-dom'
 import { usePools } from '@/api/hooks'
 import type { Pool, PoolRef } from '@/api/types'
 
-// Pages under /pools/:poolId show that pool (a group of players competing in one
-// tournament); the same pages without the prefix show the newest one.
+// The pages of a pool (a group of players competing in one tournament) live under
+// /pools/:poolId. Elsewhere, links and requests are about the default pool.
 export interface PoolScope {
-  // In-app path of a page, staying under the same prefix.
+  // In-app path of a page of the pool.
   path: (to: string) => string
-  // API path of a resource of the pool. It always names the pool, so that a page left
-  // open keeps to its pool when a newer one appears.
+  // API path of a resource of the pool.
   api: (path: string) => string
   // React Query key of a resource of the pool.
   key: (key: readonly unknown[]) => readonly unknown[]
 }
 
-export function poolScope(prefix: string, poolId: string | undefined): PoolScope {
+export function poolScope(poolId: string | undefined): PoolScope {
   return {
-    path: (to) => `${prefix}${to}`,
+    path: (to) => (poolId === undefined ? to : `/pools/${poolId}${to}`),
     api: (path) => (poolId === undefined ? path : `${path}?pool=${encodeURIComponent(poolId)}`),
     key: (key) => [...key, { pool: poolId }],
   }
 }
 
-function useScopedPool(): { chosenId: string | undefined; pool: Pool | undefined } {
+// The newest tournament; if it has several pools, one the viewer takes part in.
+export function defaultPool(pools: Pool[]): Pool | undefined {
+  const [newest] = pools
+  return pools.find(({ tournament, joined }) => joined && tournament === newest.tournament) ?? newest
+}
+
+function useScopedPool(): { poolId: string | undefined; pool: Pool | undefined } {
   const chosenId = useMatch('/pools/:poolId/*')?.params.poolId
-  const { data: pools } = usePools()
-  const pool = chosenId === undefined ? pools?.[0] : pools?.find(({ id }) => String(id) === chosenId)
-  return { chosenId, pool }
+  const { data: pools = [] } = usePools()
+  const pool = chosenId === undefined ? defaultPool(pools) : pools.find(({ id }) => String(id) === chosenId)
+  return { poolId: chosenId ?? pool?.id.toString(), pool }
 }
 
 export function usePoolScope(): PoolScope {
-  const { chosenId, pool } = useScopedPool()
-  const poolId = chosenId ?? pool?.id.toString()
-  return useMemo(
-    () => poolScope(chosenId === undefined ? '' : `/pools/${chosenId}`, poolId),
-    [chosenId, poolId],
-  )
+  const { poolId } = useScopedPool()
+  return useMemo(() => poolScope(poolId), [poolId])
 }
 
 // The pool in scope, once loaded.

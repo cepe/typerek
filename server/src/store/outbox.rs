@@ -14,22 +14,29 @@ pub struct Delivery {
     pub auth: String,
     pub payload: String,
     pub attempts: u32,
+    pub expires_at: DateTime<Utc>,
 }
 
 /// Queues a message for every device of the user.
-pub fn enqueue(conn: &Connection, user_id: i64, payload: &str) -> Result<()> {
+pub fn enqueue(
+    conn: &Connection,
+    user_id: i64,
+    payload: &str,
+    expires_at: DateTime<Utc>,
+) -> Result<()> {
     conn.prepare_cached(
-        "INSERT INTO push_outbox (subscription_id, payload, next_attempt_at)
-         SELECT id, ?2, ?3 FROM push_subscriptions WHERE user_id = ?1",
+        "INSERT INTO push_outbox (subscription_id, payload, next_attempt_at, expires_at)
+         SELECT id, ?2, ?3, ?4 FROM push_subscriptions WHERE user_id = ?1",
     )?
-    .execute(params![user_id, payload, Timestamp::now()])?;
+    .execute(params![user_id, payload, Timestamp::now(), Timestamp(expires_at)])?;
     Ok(())
 }
 
 /// Queued messages whose next delivery attempt is due.
 pub fn due(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<Delivery>> {
     conn.prepare_cached(
-        "SELECT o.id, o.subscription_id, o.payload, o.attempts, s.endpoint, s.p256dh, s.auth
+        "SELECT o.id, o.subscription_id, o.payload, o.attempts, o.expires_at,
+                s.endpoint, s.p256dh, s.auth
          FROM push_outbox o JOIN push_subscriptions s ON s.id = o.subscription_id
          WHERE o.next_attempt_at <= ? ORDER BY o.id",
     )?
@@ -42,6 +49,7 @@ pub fn due(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<Delivery>> {
             auth: row.get("auth")?,
             payload: row.get("payload")?,
             attempts: row.get("attempts")?,
+            expires_at: row.get::<_, Timestamp>("expires_at")?.0,
         })
     })?
     .collect()

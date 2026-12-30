@@ -59,13 +59,13 @@ function PoolCard({ pool, onEdit }: { pool: Pool; onEdit?: () => void }) {
 // Every tournament with its podium, newest first.
 export default function TournamentsPage() {
   const { isAdmin } = useAuth()
-  const { data, isLoading, isError } = usePools()
+  const { data, isLoading } = usePools()
   // The pool being edited, or 'new'.
   const [form, setForm] = useState<Pool | 'new' | null>(null)
   useDocumentTitle('Turnieje')
 
   if (isLoading) return <Loading />
-  if (isError || !data) return <ErrorBox />
+  if (!data) return <ErrorBox />
   return (
     <>
       <h1 className="mb-4 flex items-center gap-2">

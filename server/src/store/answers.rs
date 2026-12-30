@@ -63,6 +63,11 @@ pub fn any_of_user(conn: &Connection, user_id: i64) -> Result<bool> {
     conn.prepare_cached(&format!("{SELECT} WHERE user_id = ?"))?.exists([user_id])
 }
 
+/// Whether anyone has placed a bet on the match, in any pool.
+pub fn any_on_match(conn: &Connection, match_id: i64) -> Result<bool> {
+    conn.prepare_cached("SELECT 1 FROM answers WHERE match_id = ?")?.exists([match_id])
+}
+
 /// Inserts a participant's answer, or replaces the existing one for that match.
 pub fn save(conn: &Connection, pool_id: i64, answer: &Answer) -> Result<()> {
     conn.prepare_cached(

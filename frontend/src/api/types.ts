@@ -67,6 +67,8 @@ export interface Pool extends PoolRef {
   players: number
   matches: number
   finished_matches: number
+  // Whether the viewer takes part.
+  joined: boolean
   // Everyone in the top three; empty until a match has finished.
   podium: RankingEntry[]
 }

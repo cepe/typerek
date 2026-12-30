@@ -103,7 +103,9 @@ CREATE TABLE push_outbox (
     subscription_id INTEGER NOT NULL REFERENCES push_subscriptions (id) ON DELETE CASCADE,
     payload         TEXT    NOT NULL,
     attempts        INTEGER NOT NULL DEFAULT 0,
-    next_attempt_at TEXT    NOT NULL
+    next_attempt_at TEXT    NOT NULL,
+    -- When the message stops being news.
+    expires_at      TEXT    NOT NULL
 ) STRICT;
 CREATE INDEX push_outbox_due ON push_outbox (next_attempt_at);
 CREATE INDEX push_outbox_subscription ON push_outbox (subscription_id);

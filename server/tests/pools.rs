@@ -89,7 +89,7 @@ async fn admins_add_and_edit_pools() {
         created.json,
         json!({
             "id": 2, "tournament": "World Cup 2030", "name": null, "rewarded_positions": 4,
-            "players": 0, "matches": 0, "finished_matches": 0, "podium": [],
+            "players": 0, "matches": 0, "finished_matches": 0, "joined": false, "podium": [],
         })
     );
     for taken in [next, json!({ "tournament": "" })] {
@@ -103,6 +103,13 @@ async fn admins_add_and_edit_pools() {
     assert_eq!(renamed.await.json["tournament"], "Mundial 2030");
     let conflict = put(json!({ "tournament": "Euro 2028", "rewarded_positions": 3 })).await;
     assert_eq!(conflict.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A league cannot take the name of another one of the same tournament.
+    let league = app.pool("Mundial 2030", Some("friends"));
+    let clash = json!({ "tournament": "MŚ 2030", "name": null, "rewarded_positions": 3 });
+    let clash = app.send(Method::PUT, format!("/api/v1/pools/{}", league.id), &admin, clash).await;
+    assert_eq!(clash.status, StatusCode::UNPROCESSABLE_ENTITY);
+    app.state.db.lock().execute("DELETE FROM pools WHERE id = ?", [league.id]).unwrap();
 
     let pools = app.get("/api/v1/pools", &amy).await.json;
     let names: Vec<_> = pools.as_array().unwrap().iter().map(|p| &p["tournament"]).collect();
@@ -142,6 +149,7 @@ async fn lists_a_players_career() {
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
 
     let pools = app.get("/api/v1/pools", &amy).await.json;
+    assert_eq!((&pools[0]["joined"], &pools[1]["joined"]), (&json!(false), &json!(true)));
     assert_eq!(pools[1]["podium"][0]["user"]["username"], "bob");
     assert_eq!((&pools[0]["matches"], &pools[0]["finished_matches"]), (&json!(2), &json!(1)));
 }

@@ -38,7 +38,7 @@ export default function HomePage() {
       </div>
       <p>
         Cześć! Strona powstała, aby w gronie przyjaciół można było typować wyniki nadchodzących meczów
-        turnieju {pool?.tournament}. System działa podobnie do klasycznych zakładów bukmacherskich, z tą różnicą,
+        {pool && ` turnieju ${pool.tournament}`}. System działa podobnie do klasycznych zakładów bukmacherskich, z tą różnicą,
         że tutaj dostaje się punkty za każdy poprawnie wytypowany mecz.
       </p>
       <p>Dla każdego spotkania możemy wskazać jeden spośród 6 wyników:</p>

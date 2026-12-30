@@ -243,7 +243,7 @@ interface Props {
 }
 
 export default function RankingPointsChart({ enabled }: Props) {
-  const { data, isLoading, isError } = useRankingHistory(enabled)
+  const { data, isLoading } = useRankingHistory(enabled)
   const rewarded = useRanking().data?.rewarded_positions ?? 0
   const { user: me } = useAuth()
   const { favoriteUserIds } = useSettings()
@@ -254,7 +254,7 @@ export default function RankingPointsChart({ enabled }: Props) {
   const [legendOpen, setLegendOpen] = useState(false)
 
   if (isLoading) return <Loading />
-  if (isError || !data) return <ErrorBox />
+  if (!data) return <ErrorBox />
 
   const { matches, series } = data
 

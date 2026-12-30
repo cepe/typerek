@@ -50,8 +50,12 @@ describe('registerWebMcpTools', () => {
     vi.stubGlobal('navigator', {})
     const { registerWebMcpTools } = await import('./register')
 
+    vi.stubGlobal('window', { location: { origin: 'https://typerek.example' } })
     await registerWebMcpTools(new QueryClient())
 
     expect(registerTool).toHaveBeenCalledTimes(8)
+    // Other websites must not be able to call the tools.
+    const { transport } = window.__webModelContextOptions ?? {}
+    expect(transport?.tabServer).toEqual({ allowedOrigins: ['https://typerek.example'] })
   })
 })

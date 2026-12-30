@@ -69,13 +69,15 @@ export function useVirtualPlayer(key: string) {
   return usePoolQuery<VirtualPlayerProfile>(queryKeys.virtualPlayer(key), `/ranking/virtual_players/${key}`)
 }
 
+export const poolsQuery = {
+  queryKey: queryKeys.pools,
+  queryFn: () => api.get<Pool[]>('/pools'),
+  // Every page asks which pool it is about; new ones appear once in a blue moon.
+  staleTime: 60_000,
+}
+
 export function usePools() {
-  return useQuery({
-    queryKey: queryKeys.pools,
-    queryFn: () => api.get<Pool[]>('/pools'),
-    // Every page asks which pool it is about; new ones appear once in a blue moon.
-    staleTime: 60_000,
-  })
+  return useQuery(poolsQuery)
 }
 
 export function useCareer(id: number | string) {
@@ -137,7 +139,10 @@ function useOwnBetMutation<V extends { matchId: number }>(
       return previous
     },
     // The first bet makes the viewer a participant, who appears in the ranking.
-    onSuccess: () => qc.invalidateQueries({ queryKey: pool.key(queryKeys.ranking) }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: pool.key(queryKeys.ranking) })
+      qc.invalidateQueries({ queryKey: queryKeys.pools })
+    },
     onError: (error, { matchId }, previous) => {
       qc.setQueryData(listKey, previous?.matches)
       qc.setQueryData(matchKey(matchId), previous?.match)

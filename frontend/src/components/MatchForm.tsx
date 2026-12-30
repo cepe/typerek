@@ -50,7 +50,7 @@ export default function MatchForm({ match, onSave }: MatchFormProps) {
     const attributes: Record<string, unknown> = { team_a: teamA, team_b: teamB }
     if (!oddsLocked) {
       for (const [key] of BET_TYPES) {
-        if (odds[key] !== '') attributes[key] = Number(odds[key])
+        attributes[key] = odds[key] === '' ? null : Number(odds[key])
       }
       attributes.start = new Date(start).toISOString()
     }

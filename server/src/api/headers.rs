@@ -28,6 +28,8 @@ pub async fn set(request: Request, next: Next) -> Response {
         header::REFERRER_POLICY,
         HeaderValue::from_static("strict-origin-when-cross-origin"),
     );
+    // Keeps other sites that open the app from sending messages to its window.
+    headers.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
     if https {
         headers.insert(header::STRICT_TRANSPORT_SECURITY, HSTS);
     }

@@ -6,6 +6,7 @@ import { useAuth } from '@/auth/AuthContext'
 import PoolLink from '@/components/PoolLink'
 import { ErrorBox, Loading } from '@/components/Status'
 import Flag from '@/components/Flag'
+import BetError from '@/components/BetError'
 import BetGrid from '@/components/BetGrid'
 import LockToggle from '@/components/LockToggle'
 import BetDistributionChart from '@/components/BetDistributionChart'
@@ -19,7 +20,7 @@ export default function MatchPage() {
   const { id = '' } = useParams()
   const { isAdmin, user } = useAuth()
   const { favoriteUserIds, toggleFavorite, matchOrderByRanking } = useSettings()
-  const { data: match, isLoading, isError } = useMatch(id)
+  const { data: match, isLoading } = useMatch(id)
   const placeBet = usePlaceBet()
   const favorites = new Set(favoriteUserIds)
   const [selectedResult, setSelectedResult] = useState<BetType | null>(null)
@@ -28,7 +29,7 @@ export default function MatchPage() {
   useDocumentTitle(match ? `${match.team_a} – ${match.team_b}` : undefined)
 
   if (isLoading) return <Loading />
-  if (isError || !match) return <ErrorBox />
+  if (!match) return <ErrorBox />
 
   const scored = match.finished ? new Set(winningBets(match.result_a, match.result_b)) : null
   const live = match.started && !match.finished
@@ -103,6 +104,7 @@ export default function MatchPage() {
             pending={placeBet.isPending}
             onBet={(result) => placeBet.mutate({ matchId: match.id, result })}
           />
+          <BetError placeBet={placeBet} />
         </div>
       </section>
 

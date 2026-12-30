@@ -16,6 +16,11 @@ import { createTools } from './tools'
 
 function setup() {
   const queryClient = new QueryClient()
+  // The viewer plays in the older league of the newest tournament.
+  queryClient.setQueryData(['pools'], [
+    { id: 5, tournament: 'Euro 2028', joined: false },
+    { id: 4, tournament: 'Euro 2028', joined: true },
+  ])
   const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
   const tools = createTools(queryClient)
   const tool = (name: string) => {
@@ -47,12 +52,12 @@ describe('createTools', () => {
   })
 
   it.each([
-    ['list_matches', {}, '/matches'],
-    ['get_match', { match_id: 7 }, '/matches/7'],
-    ['get_ranking', {}, '/ranking'],
-    ['get_ranking_history', {}, '/ranking/history'],
-    ['get_user_profile', { user_id: 3 }, '/users/3'],
-    ['list_all_bets', {}, '/bets'],
+    ['list_matches', {}, '/matches?pool=4'],
+    ['get_match', { match_id: 7 }, '/matches/7?pool=4'],
+    ['get_ranking', {}, '/ranking?pool=4'],
+    ['get_ranking_history', {}, '/ranking/history?pool=4'],
+    ['get_user_profile', { user_id: 3 }, '/users/3?pool=4'],
+    ['list_all_bets', {}, '/bets?pool=4'],
     ['get_me', {}, '/me'],
   ])('%s GETs %s and returns the JSON as text', async (name, args, path) => {
     const { tool } = setup()
@@ -107,7 +112,7 @@ describe('place_bet', () => {
 
     const result = await tool('place_bet').execute({ match_id: 7, result: 'win_a' })
 
-    expect(api.put).toHaveBeenCalledWith('/matches/7/bet', { result: 'win_a' })
+    expect(api.put).toHaveBeenCalledWith('/matches/7/bet?pool=4', { result: 'win_a' })
     expect(result.isError).toBeUndefined()
     expect(JSON.parse(result.content[0].text)).toEqual({ match_id: 7, result: 'win_a' })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['matches'] })

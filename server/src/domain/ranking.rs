@@ -111,10 +111,11 @@ pub fn history(players: &[Player], finished: &[Match], answers: &[Answer]) -> Ve
     progress
 }
 
-/// Orders players by points, then by name, as `(player index, position)` pairs.
+/// Orders players by points, keeping the given order among equals, as `(player index,
+/// position)` pairs.
 fn rank(players: &[Player], points: impl Fn(usize) -> Points) -> Vec<(usize, usize)> {
     let mut order: Vec<usize> = (0..players.len()).collect();
-    order.sort_by_cached_key(|&i| (Reverse(points(i)), players[i].username.to_lowercase()));
+    order.sort_by_key(|&i| Reverse(points(i)));
 
     let mut ranked: Vec<(usize, usize)> = Vec::with_capacity(order.len());
     for i in order {
@@ -148,9 +149,9 @@ mod tests {
     }
 
     #[test]
-    fn equal_totals_share_a_position_and_sort_by_name() {
+    fn equal_totals_share_a_position_and_keep_their_order() {
         let answers = [answer(1, 1, Bet::WinA), answer(3, 1, Bet::WinA), answer(2, 1, Bet::Tie)];
-        let ranking = standings(&players(&["Zoe", "bob", "amy"]), &[finished(1, 1, 0)], &answers);
+        let ranking = standings(&players(&["amy", "bob", "Zoe"]), &[finished(1, 1, 0)], &answers);
         assert_eq!(positions(&ranking), [("amy", 1, None), ("Zoe", 1, None), ("bob", 3, None)]);
     }
 

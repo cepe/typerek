@@ -9,21 +9,21 @@ import { useDocumentTitle } from '@/lib/useDocumentTitle'
 // A player's results in every edition they took part in, latest first.
 export default function PlayerPage() {
   const { id = '' } = useParams()
-  const { data, isLoading, isError } = useCareer(id)
+  const { data, isLoading } = useCareer(id)
   const username = data?.user.username
   useDocumentTitle(username ? `Historia: ${username}` : undefined)
 
   if (isLoading) return <Loading />
-  if (isError || !data) return <ErrorBox />
-  if (data.seasons.length === 0) {
-    return <div className="card card-body text-center text-muted">Ten gracz nie brał jeszcze udziału w grze</div>
-  }
+  if (!data) return <ErrorBox />
 
   return (
     <>
       <h1 className="mb-5 flex items-center gap-2">
         <i className="fas fa-user text-brand" aria-hidden="true" /> {username}
       </h1>
+      {data.seasons.length === 0 && (
+        <div className="card card-body text-center text-muted">Brak wyników. Pojawią się po pierwszym zakończonym meczu.</div>
+      )}
       <ol className="card divide-y divide-line/60 overflow-hidden">
         {data.seasons.map((season) => (
           <li key={season.pool.id}>

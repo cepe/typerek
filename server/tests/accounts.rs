@@ -124,7 +124,7 @@ async fn only_admins_manage_users() {
     let names: Vec<_> = listed.json.as_array().unwrap().iter().map(|u| &u["username"]).collect();
     assert_eq!(names, ["admin", "amy", "bob"]);
     // Without any bets, taking the confirmation back removes bob from the tournament.
-    for (fin, players) in [(json!(true), 3), (json!(null), 2), (json!(true), 3)] {
+    for (fin, players) in [(json!(true), 3), (json!(false), 3), (json!(true), 3)] {
         let toggled = app.send(Method::PATCH, &format!("{user}/fin"), &admin, Value::Null).await;
         assert_eq!(toggled.json["fin"], fin);
         assert_eq!(app.query("SELECT count(*) FROM participations"), players);

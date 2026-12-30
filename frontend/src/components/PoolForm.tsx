@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { apiErrorMessage } from '@/api/client'
 import { useSavePool } from '@/api/hooks'
 import type { Pool } from '@/api/types'
@@ -6,10 +6,14 @@ import Alert from '@/components/Alert'
 
 // Adds a tournament, or edits the given one. Admins only.
 export default function PoolForm({ pool, onDone }: { pool?: Pool; onDone: () => void }) {
+  const form = useRef<HTMLFormElement>(null)
   const save = useSavePool(pool?.id)
   const [tournament, setTournament] = useState(pool?.tournament ?? '')
   const [name, setName] = useState(pool?.name ?? '')
   const [rewarded, setRewarded] = useState(String(pool?.rewarded_positions ?? 5))
+
+  // The button that opens the form may be far below it.
+  useEffect(() => form.current?.scrollIntoView({ block: 'nearest' }), [])
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
@@ -20,7 +24,7 @@ export default function PoolForm({ pool, onDone }: { pool?: Pool; onDone: () => 
   }
 
   return (
-    <form onSubmit={onSubmit} className="card card-body mb-5 space-y-4">
+    <form ref={form} onSubmit={onSubmit} className="card card-body mb-5 space-y-4">
       {save.isError && (
         <Alert kind="alert" onClose={() => save.reset()}>
           {apiErrorMessage(save.error)}

@@ -23,7 +23,11 @@ import { AuthProvider } from './auth/AuthContext'
 import { SettingsProvider } from './lib/settings'
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+  defaultOptions: {
+    queries: { retry: false, refetchOnWindowFocus: false },
+    // Offline, a bet has to fail visibly rather than wait and look like it was saved.
+    mutations: { networkMode: 'always' },
+  },
 })
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

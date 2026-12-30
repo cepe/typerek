@@ -5,6 +5,7 @@ import { BET_LEGEND, BET_TYPES } from '@/lib/bets'
 import PoolLink from '@/components/PoolLink'
 import MatchLine from '@/components/MatchLine'
 import { useLocalStarted } from '@/lib/useLocalStarted'
+import BetError from '@/components/BetError'
 import BetGrid from '@/components/BetGrid'
 import LockToggle from '@/components/LockToggle'
 import { ErrorBox, Loading } from '@/components/Status'
@@ -43,6 +44,7 @@ function MatchRow({ match }: { match: Match }) {
             started={localStarted}
             onBet={(result: BetType) => placeBet.mutate({ matchId: match.id, result })}
           />
+          <BetError placeBet={placeBet} />
         </div>
         {betLock && (
           <div className="w-7 shrink-0">
@@ -97,7 +99,7 @@ function MatchSection({ matches }: { matches: Match[] }) {
 
 // Tabs: Aktualne / Zakończone.
 export default function MatchesPage() {
-  const { data, isLoading, isError } = useMatches()
+  const { data, isLoading } = useMatches()
   const { isAdmin } = useAuth()
   // The active tab lives in the URL (?status=finished) so a refresh or a shared
   // link keeps you on the same tab.
@@ -115,7 +117,7 @@ export default function MatchesPage() {
   useDocumentTitle('Mecze')
 
   if (isLoading) return <Loading />
-  if (isError || !data) return <ErrorBox />
+  if (!data) return <ErrorBox />
 
   return (
     <div>
@@ -131,11 +133,12 @@ export default function MatchesPage() {
       </div>
 
       <div className="mb-5 flex border-b border-line">
-        <button type="button" onClick={() => selectTab('future')} className={`tab${tab === 'future' ? ' tab-active' : ''}`}>
+        <button type="button" aria-pressed={tab === 'future'} onClick={() => selectTab('future')} className={`tab${tab === 'future' ? ' tab-active' : ''}`}>
           Aktualne <span className="badge-count">{data.not_finished.length}</span>
         </button>
         <button
           type="button"
+          aria-pressed={tab === 'finished'}
           onClick={() => selectTab('finished')}
           className={`tab${tab === 'finished' ? ' tab-active' : ''}`}
         >

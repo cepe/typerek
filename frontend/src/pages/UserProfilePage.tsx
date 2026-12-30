@@ -10,12 +10,12 @@ import { useDocumentTitle } from '@/lib/useDocumentTitle'
 // A participant's bets on matches that have started.
 export default function UserProfilePage() {
   const { id = '' } = useParams()
-  const { data, isLoading, isError } = useUserProfile(id)
+  const { data, isLoading } = useUserProfile(id)
 
   useDocumentTitle(data ? `Typy: ${data.user.username}` : undefined)
 
   if (isLoading) return <Loading />
-  if (isError || !data) return <ErrorBox />
+  if (!data) return <ErrorBox />
 
   return (
     <>

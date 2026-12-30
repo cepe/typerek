@@ -112,10 +112,22 @@ docker compose ps           # "healthy" after a minute
 Then point the reverse proxy at `http://127.0.0.1:8000`. On NixOS:
 
 ```nix
-services.nginx.virtualHosts."typerek.example.com" = {
-  enableACME = true;
-  forceSSL = true;
-  locations."/".proxyPass = "http://127.0.0.1:8000";
+services.nginx = {
+  # Slows down guessing of passwords.
+  appendHttpConfig = "limit_req_zone $binary_remote_addr zone=typerek_login:1m rate=10r/m;";
+  virtualHosts."typerek.example.com" = {
+    enableACME = true;
+    forceSSL = true;
+    locations."/" = {
+      proxyPass = "http://127.0.0.1:8000";
+      recommendedProxySettings = true;
+    };
+    locations."= /api/v1/auth/login" = {
+      proxyPass = "http://127.0.0.1:8000";
+      recommendedProxySettings = true;
+      extraConfig = "limit_req zone=typerek_login burst=10 nodelay;";
+    };
+  };
 };
 ```
 

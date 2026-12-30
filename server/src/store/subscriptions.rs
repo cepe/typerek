@@ -37,6 +37,9 @@ pub fn of_user(conn: &Connection, user_id: i64) -> Result<Vec<Device>> {
     .collect()
 }
 
+/// Beyond this many devices, the ones that subscribed longest ago are forgotten.
+const MAX_DEVICES: i64 = 10;
+
 /// Registers a device. An endpoint identifies a browser, so one that is already known
 /// moves to the given user. Like all changes here, expects to run in a transaction.
 pub fn save(conn: &Connection, user_id: i64, new: &NewSubscription<'_>) -> Result<()> {
@@ -60,6 +63,12 @@ pub fn save(conn: &Connection, user_id: i64, new: &NewSubscription<'_>) -> Resul
         new.user_agent,
         Timestamp::now()
     ])?;
+    conn.prepare_cached(
+        "DELETE FROM push_subscriptions WHERE user_id = ?1 AND id NOT IN (
+             SELECT id FROM push_subscriptions WHERE user_id = ?1
+             ORDER BY updated_at DESC, id DESC LIMIT ?2)",
+    )?
+    .execute([user_id, MAX_DEVICES])?;
     sync_push_enabled(conn, user_id)?;
     previous_owner.map_or(Ok(()), |owner| sync_push_enabled(conn, owner))
 }

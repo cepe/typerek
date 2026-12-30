@@ -78,6 +78,7 @@ fn remind_about(
             game.team_a, game.team_b
         ),
         url: &match_url(pool, game),
+        expires_at: game.start,
     }
     .enqueue_for(conn, recipients.iter().map(|participant| participant.user_id))
 }

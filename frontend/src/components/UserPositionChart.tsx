@@ -81,7 +81,9 @@ export default function UserPositionChart({ userId }: Props) {
   if (!userSeries || matches.length === 0) {
     return (
       <div className="card card-body text-center text-sm text-muted">
-        Historia pozycji pojawi się po zakończeniu pierwszego meczu
+        {matches.length === 0
+          ? 'Historia pozycji pojawi się po zakończeniu pierwszego meczu'
+          : 'Ten gracz nie brał udziału w tym turnieju'}
       </div>
     )
   }

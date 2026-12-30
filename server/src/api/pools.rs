@@ -10,7 +10,7 @@ use super::validation::{Field, ValidationErrors};
 use super::views::current_standings;
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
-use crate::domain::{Player, Points, Pool, Standing};
+use crate::domain::{Player, Points, Pool, Standing, User};
 use crate::store::{matches, pools, users};
 
 const TOURNAMENT: Field = Field { key: "tournament", label: "Turniej" };
@@ -24,30 +24,33 @@ pub struct PoolSummary {
     players: usize,
     matches: usize,
     finished_matches: usize,
+    /// Whether the viewer takes part.
+    joined: bool,
     /// Everyone in the top three; empty until a match has finished.
     podium: Vec<Standing>,
 }
 
 impl PoolSummary {
-    fn load(conn: &Connection, pool: Pool) -> rusqlite::Result<Self> {
+    fn load(conn: &Connection, pool: Pool, viewer: &User) -> rusqlite::Result<Self> {
         let matches = matches::of_tournament(conn, pool.tournament_id)?;
         let finished_matches = matches.iter().filter(|game| game.finished()).count();
         let mut podium = current_standings(conn, &pool)?;
         let players = podium.len();
+        let joined = podium.iter().any(|standing| standing.user.id == viewer.id);
         podium.retain(|standing| finished_matches > 0 && standing.position <= PODIUM);
-        Ok(Self { pool, players, matches: matches.len(), finished_matches, podium })
+        Ok(Self { pool, players, matches: matches.len(), finished_matches, joined, podium })
     }
 }
 
 /// Every pool, newest first.
 pub async fn index(
     State(app): State<AppState>,
-    _: CurrentUser,
+    CurrentUser(viewer): CurrentUser,
 ) -> ApiResult<Json<Vec<PoolSummary>>> {
     let conn = app.db.lock();
     let summaries = pools::all(&conn)?
         .into_iter()
-        .map(|pool| PoolSummary::load(&conn, pool))
+        .map(|pool| PoolSummary::load(&conn, pool, &viewer))
         .collect::<rusqlite::Result<_>>()?;
     Ok(Json(summaries))
 }
@@ -85,21 +88,21 @@ impl PoolForm {
 /// Adds a pool, which becomes the one shown by default.
 pub async fn create(
     State(app): State<AppState>,
-    _: Admin,
+    Admin(viewer): Admin,
     Json(form): Json<PoolForm>,
 ) -> ApiResult<(StatusCode, Json<PoolSummary>)> {
     let mut conn = app.db.lock();
     let tx = conn.transaction()?;
     let form = form.validate(|form| pools::exists(&tx, &form.tournament, form.name.as_deref()))?;
     let pool = pools::create(&tx, &form.tournament, form.name.as_deref(), form.rewarded_positions)?;
-    let summary = PoolSummary::load(&tx, pool)?;
+    let summary = PoolSummary::load(&tx, pool, &viewer)?;
     tx.commit()?;
     Ok((StatusCode::CREATED, Json(summary)))
 }
 
 pub async fn update(
     State(app): State<AppState>,
-    _: Admin,
+    Admin(viewer): Admin,
     Id(id): Id,
     Json(form): Json<PoolForm>,
 ) -> ApiResult<Json<PoolSummary>> {
@@ -109,8 +112,11 @@ pub async fn update(
     let others = pools::all(&tx)?.into_iter().filter(|other| other.id != id).collect::<Vec<_>>();
     let form = form.validate(|form| {
         Ok(others.iter().any(|other| {
-            other.tournament == form.tournament
-                && (other.tournament_id != pool.tournament_id || other.name == form.name)
+            if other.tournament_id == pool.tournament_id {
+                other.name == form.name
+            } else {
+                other.tournament == form.tournament
+            }
         }))
     })?;
     let pool = Pool {
@@ -120,7 +126,7 @@ pub async fn update(
         ..pool
     };
     pools::update(&tx, &pool)?;
-    let summary = PoolSummary::load(&tx, pool)?;
+    let summary = PoolSummary::load(&tx, pool, &viewer)?;
     tx.commit()?;
     Ok(Json(summary))
 }

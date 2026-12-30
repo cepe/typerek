@@ -26,6 +26,22 @@ const QUEUED: &str = "SELECT count(*) FROM push_outbox";
 const REMINDED: &str = "SELECT count(*) FROM match_reminders";
 const AUTH: [u8; 16] = [7; 16];
 
+fn endpoint(name: &str) -> String {
+    format!("https://updates.push.services.mozilla.com/{name}")
+}
+
+/// Points the subscriptions at the stand-in, which the API would not accept.
+fn redirect_subscriptions(app: &TestApp, service: &str) {
+    app.state
+        .db
+        .lock()
+        .execute(
+            "UPDATE push_subscriptions SET endpoint = replace(endpoint, ?1, ?2)",
+            [endpoint(""), format!("{service}/")],
+        )
+        .unwrap();
+}
+
 async fn subscribe(app: &TestApp, user: &User, endpoint: &str, key: &SecretKey) {
     let public_key = key.public_key().as_affine().to_sec1_point(false);
     let body = json!({
@@ -44,7 +60,7 @@ async fn subscribe(app: &TestApp, user: &User, endpoint: &str, key: &SecretKey) 
 
 async fn subscriber(app: &TestApp, name: &str) -> User {
     let user = app.user(name);
-    let endpoint = format!("https://push.example.com/{name}");
+    let endpoint = format!("https://updates.push.services.mozilla.com/{name}");
     subscribe(app, &user, &endpoint, &SecretKey::generate()).await;
     app.reload(user.id)
 }
@@ -54,20 +70,49 @@ fn remind(app: &TestApp) {
 }
 
 #[tokio::test]
+async fn only_known_push_services_can_be_subscribed() {
+    let app = TestApp::new();
+    let amy = app.user("amy");
+    for endpoint in [
+        "http://fcm.googleapis.com/fcm/send/x",
+        "https://127.0.0.1/x",
+        "https://evilfcm.googleapis.com.example.com/x",
+        "https://notpush.apple.com/x",
+        "https://fcm.googleapis.com:8000/x",
+    ] {
+        let body = json!({ "subscription": {
+            "endpoint": endpoint, "keys": { "p256dh": "x", "auth": "x" } } });
+        let refused = app.send(Method::POST, "/api/v1/push/subscriptions", &amy, body).await;
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{endpoint}");
+    }
+    let key = SecretKey::generate();
+    for i in 0..12 {
+        subscribe(&app, &amy, &endpoint(&i.to_string()), &key).await;
+    }
+    let devices = app.get("/api/v1/push/subscriptions", &amy).await.json;
+    assert_eq!(devices.as_array().unwrap().len(), 10);
+    assert_eq!(devices[0]["endpoint"], endpoint("11"));
+}
+
+#[tokio::test]
 async fn an_account_has_push_enabled_while_any_device_is_subscribed() {
     let app = TestApp::new();
     let amy = app.user("amy");
     let key = SecretKey::generate();
-    for endpoint in ["https://push.example.com/1", "https://push.example.com/2"] {
+    for endpoint in [
+        "https://updates.push.services.mozilla.com/1",
+        "https://updates.push.services.mozilla.com/2",
+    ] {
         subscribe(&app, &amy, endpoint, &key).await;
     }
     let devices = app.get("/api/v1/push/subscriptions", &amy).await.json;
-    assert_eq!(devices[0]["endpoint"], "https://push.example.com/2");
+    assert_eq!(devices[0]["endpoint"], "https://updates.push.services.mozilla.com/2");
     assert_eq!(devices.as_array().unwrap().len(), 2);
 
-    for (endpoint, enabled) in
-        [("https://push.example.com/1", true), ("https://push.example.com/2", false)]
-    {
+    for (endpoint, enabled) in [
+        ("https://updates.push.services.mozilla.com/1", true),
+        ("https://updates.push.services.mozilla.com/2", false),
+    ] {
         assert!(app.reload(amy.id).settings.push_enabled);
         let body = json!({ "endpoint": endpoint });
         app.send(Method::DELETE, "/api/v1/push/subscriptions", &amy, body).await;
@@ -80,7 +125,13 @@ async fn a_device_moves_to_whoever_subscribed_last() {
     let app = TestApp::new();
     let (amy, bob) = (app.user("amy"), app.user("bob"));
     for user in [&amy, &bob] {
-        subscribe(&app, user, "https://push.example.com/1", &SecretKey::generate()).await;
+        subscribe(
+            &app,
+            user,
+            "https://updates.push.services.mozilla.com/1",
+            &SecretKey::generate(),
+        )
+        .await;
     }
     assert_eq!(app.query("SELECT user_id FROM push_subscriptions"), bob.id);
     assert!(!app.reload(amy.id).settings.push_enabled);
@@ -141,6 +192,14 @@ async fn reminds_once_per_window_about_matches_without_a_bet() {
     remind(&app);
     // The skipped 6h window is recorded too, so only the closest one is announced.
     assert_eq!((app.query(QUEUED), app.query(REMINDED)), (2, 3));
+
+    // A postponed match is announced anew.
+    let admin = app.admin();
+    let start = Utc::now() + TimeDelta::hours(23);
+    let path = format!("/api/v1/matches/{game}");
+    app.send(Method::PUT, path, &admin, json!({ "start": start })).await;
+    remind(&app);
+    assert_eq!((app.query(QUEUED), app.query(REMINDED)), (3, 1));
 }
 
 #[tokio::test]
@@ -201,7 +260,8 @@ async fn gives_up_after_repeated_failures() {
     let app = app_with_vapid();
     let (admin, amy) = (app.admin(), app.user("amy"));
     let (service, received) = push_service().await;
-    subscribe(&app, &amy, &format!("{service}/500"), &SecretKey::generate()).await;
+    subscribe(&app, &amy, &endpoint("500"), &SecretKey::generate()).await;
+    redirect_subscriptions(&app, &service);
     let body = json!({ "title": "Cześć", "body": "Test" });
     app.send(Method::POST, "/api/v1/push/broadcast", &admin, body).await;
     for attempt in 1..5 {
@@ -217,6 +277,38 @@ async fn gives_up_after_repeated_failures() {
     deliver_until(&app, "SELECT count(*) = 0 FROM push_outbox").await;
     assert_eq!(received.lock().unwrap().len(), 5);
     assert_eq!(app.query("SELECT count(*) FROM push_subscriptions"), 1);
+}
+
+#[tokio::test]
+async fn does_not_deliver_stale_news() {
+    let app = app_with_vapid();
+    let (admin, amy) = (app.admin(), app.user("amy"));
+    let (service, received) = push_service().await;
+    subscribe(&app, &amy, &endpoint("201"), &SecretKey::generate()).await;
+    redirect_subscriptions(&app, &service);
+    let body = json!({ "title": "Cześć", "body": "Test" });
+    app.send(Method::POST, "/api/v1/push/broadcast", &admin, body).await;
+    let expire = "UPDATE push_outbox SET expires_at = '2000-01-01 00:00:00.000000'";
+    app.state.db.lock().execute(expire, []).unwrap();
+    deliver_until(&app, "SELECT count(*) = 0 FROM push_outbox").await;
+    assert!(received.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn stops_without_working_through_the_backlog() {
+    let app = app_with_vapid();
+    let (admin, amy) = (app.admin(), app.user("amy"));
+    let (service, _) = push_service().await;
+    subscribe(&app, &amy, &endpoint("201"), &SecretKey::generate()).await;
+    redirect_subscriptions(&app, &service);
+    for _ in 0..3 {
+        let body = json!({ "title": "Cześć", "body": "Test" });
+        app.send(Method::POST, "/api/v1/push/broadcast", &admin, body).await;
+    }
+    let (stop, stopped) = oneshot::channel();
+    drop(stop);
+    push::run_worker(app.state.clone(), stopped).await.unwrap();
+    assert_eq!(app.query(QUEUED), 3);
 }
 
 #[tokio::test]
@@ -264,8 +356,9 @@ async fn delivers_encrypted_messages_and_forgets_expired_devices() {
     let (service, received) = push_service().await;
     let key = SecretKey::generate();
     for status in [201, 410, 500] {
-        subscribe(&app, &amy, &format!("{service}/{status}"), &key).await;
+        subscribe(&app, &amy, &endpoint(&status.to_string()), &key).await;
     }
+    redirect_subscriptions(&app, &service);
 
     let body = json!({ "title": "Cześć", "body": "Test" });
     app.send(Method::POST, "/api/v1/push/broadcast", &admin, body).await;

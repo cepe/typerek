@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, type Location } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
 import { apiErrorMessage } from '@/api/client'
 import Alert from '@/components/Alert'
@@ -8,7 +8,7 @@ import { useDocumentTitle } from '@/lib/useDocumentTitle'
 export default function LoginPage() {
   const { isAuthenticated, signIn } = useAuth()
   const navigate = useNavigate()
-  const location = useLocation() as { state?: { from?: { pathname?: string } } }
+  const location = useLocation() as { state?: { from?: Partial<Location> } }
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -24,7 +24,7 @@ export default function LoginPage() {
     setError(null)
     try {
       await signIn(username, password)
-      navigate(location.state?.from?.pathname ?? '/', { replace: true })
+      navigate(location.state?.from ?? '/', { replace: true })
     } catch (err) {
       setError(apiErrorMessage(err, 'Niepoprawny login lub hasło'))
     } finally {

@@ -19,11 +19,16 @@ export function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
+// Dates of past tournaments are ambiguous without the year.
+function yearUnlessCurrent(iso: string): Intl.DateTimeFormatOptions {
+  return new Date(iso).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }
+}
+
 export function formatDateLong(iso: string): string {
   // pl-PL yields a lowercase weekday ("czwartek, 4 czerwca"); capitalize just the
   // first letter so it reads as a proper label ("Czwartek, 4 czerwca"). A CSS
   // `capitalize` would wrongly upper-case the month too.
-  const text = new Date(iso).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' })
+  const text = new Date(iso).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', ...yearUnlessCurrent(iso) })
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
@@ -50,13 +55,14 @@ export function toDateTimeLocalValue(iso: string): string {
 
 // Short "day month" label, e.g. "12 cze" — used in the team match history list.
 export function formatDayMonth(iso: string): string {
-  return new Date(iso).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' })
+  return new Date(iso).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', ...yearUnlessCurrent(iso) })
 }
 
 export function formatShort(iso: string): string {
   return new Date(iso).toLocaleString(LOCALE, {
     day: 'numeric',
     month: 'short',
+    ...yearUnlessCurrent(iso),
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,

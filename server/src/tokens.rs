@@ -1,7 +1,6 @@
 use chrono::{DateTime, TimeDelta, Utc};
 use jsonwebtoken::errors::Result;
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::User;
@@ -22,17 +21,10 @@ struct Key {
 }
 
 #[derive(Serialize, Deserialize)]
-struct AccessClaims {
+struct Claims {
     sub: i64,
-    admin: bool,
-    exp: i64,
-}
-
-#[derive(Serialize, Deserialize)]
-struct InvitationClaims {
-    sub: i64,
-    /// Fingerprint of the password the user had when invited: setting a new one
-    /// invalidates the invitation.
+    /// Fingerprint of the password the user had when the token was issued: setting a new
+    /// one invalidates their sessions and invitations.
     pwd: Option<String>,
     exp: i64,
 }
@@ -46,27 +38,22 @@ impl Tokens {
     }
 
     pub fn issue_access(&self, user: &User, now: DateTime<Utc>) -> Result<String> {
-        self.access.sign(&AccessClaims {
-            sub: user.id,
-            admin: user.admin,
-            exp: (now + ACCESS_TTL).timestamp(),
-        })
+        self.access.issue(user, now + ACCESS_TTL)
     }
 
-    /// The id of the user the token was issued to.
-    pub fn verify_access(&self, token: &str) -> Option<i64> {
-        self.access.verify::<AccessClaims>(token).map(|claims| claims.sub)
+    /// Finds the signed-in user, provided their session is still valid.
+    pub fn verify_access<E>(
+        &self,
+        token: &str,
+        find_user: impl FnOnce(i64) -> std::result::Result<Option<User>, E>,
+    ) -> std::result::Result<Option<User>, E> {
+        self.access.verify(token, find_user)
     }
 
     /// Invitations travel as a URL path segment, where dots would make the link look
     /// like a file, so they are swapped for tildes.
     pub fn issue_invitation(&self, user: &User, now: DateTime<Utc>) -> Result<String> {
-        let claims = InvitationClaims {
-            sub: user.id,
-            pwd: password_fingerprint(user).map(str::to_owned),
-            exp: (now + INVITATION_TTL).timestamp(),
-        };
-        Ok(self.invitation.sign(&claims)?.replace('.', "~"))
+        Ok(self.invitation.issue(user, now + INVITATION_TTL)?.replace('.', "~"))
     }
 
     /// Finds the invited user, provided the invitation is still valid for them.
@@ -75,12 +62,7 @@ impl Tokens {
         token: &str,
         find_user: impl FnOnce(i64) -> std::result::Result<Option<User>, E>,
     ) -> std::result::Result<Option<User>, E> {
-        let Some(claims) = self.invitation.verify::<InvitationClaims>(&token.replace('~', "."))
-        else {
-            return Ok(None);
-        };
-        let user = find_user(claims.sub)?;
-        Ok(user.filter(|user| password_fingerprint(user) == claims.pwd.as_deref()))
+        self.invitation.verify(&token.replace('~', "."), find_user)
     }
 }
 
@@ -92,13 +74,26 @@ impl Key {
         })
     }
 
-    fn sign(&self, claims: &impl Serialize) -> Result<String> {
-        encode(&Header::default(), claims, &self.encoding)
+    fn issue(&self, user: &User, expires_at: DateTime<Utc>) -> Result<String> {
+        let claims = Claims {
+            sub: user.id,
+            pwd: password_fingerprint(user).map(str::to_owned),
+            exp: expires_at.timestamp(),
+        };
+        encode(&Header::default(), &claims, &self.encoding)
     }
 
-    fn verify<T: DeserializeOwned>(&self, token: &str) -> Option<T> {
+    fn verify<E>(
+        &self,
+        token: &str,
+        find_user: impl FnOnce(i64) -> std::result::Result<Option<User>, E>,
+    ) -> std::result::Result<Option<User>, E> {
         let validation = Validation { leeway: 0, ..Validation::default() };
-        decode(token, &self.decoding, &validation).ok().map(|data| data.claims)
+        let Ok(token) = decode::<Claims>(token, &self.decoding, &validation) else {
+            return Ok(None);
+        };
+        let user = find_user(token.claims.sub)?;
+        Ok(user.filter(|user| password_fingerprint(user) == token.claims.pwd.as_deref()))
     }
 }
 
@@ -128,6 +123,10 @@ mod tests {
         Tokens::new(secret).unwrap()
     }
 
+    fn signs_in(tokens: &Tokens, token: &str, user: User) -> bool {
+        tokens.verify_access(token, |_| Ok::<_, ()>(Some(user))).unwrap().is_some()
+    }
+
     fn accepts(tokens: &Tokens, token: &str, user: User) -> bool {
         tokens.verify_invitation(token, |_| Ok::<_, ()>(Some(user))).unwrap().is_some()
     }
@@ -139,9 +138,9 @@ mod tests {
             let at = Utc::now() - TimeDelta::hours(hours);
             tokens.issue_access(&user(None), at).unwrap()
         };
-        assert_eq!(tokens.verify_access(&issued(23)), Some(7));
-        assert_eq!(tokens.verify_access(&issued(25)), None);
-        assert_eq!(tokens_signed_with("other").verify_access(&issued(0)), None);
+        assert!(signs_in(&tokens, &issued(23), user(None)));
+        assert!(!signs_in(&tokens, &issued(25), user(None)));
+        assert!(!signs_in(&tokens_signed_with("other"), &issued(0), user(None)));
     }
 
     #[test]
@@ -149,17 +148,19 @@ mod tests {
         let tokens = tokens_signed_with("secret");
         let invitation = tokens.issue_invitation(&user(None), Utc::now()).unwrap();
         let access = tokens.issue_access(&user(None), Utc::now()).unwrap();
-        assert_eq!(tokens.verify_access(&invitation.replace('~', ".")), None);
+        assert!(!signs_in(&tokens, &invitation.replace('~', "."), user(None)));
         assert!(!accepts(&tokens, &access, user(None)));
     }
 
     #[test]
-    fn setting_a_password_invalidates_the_invitation() {
+    fn setting_a_password_invalidates_older_tokens() {
         let tokens = tokens_signed_with("secret");
         let invitation = tokens.issue_invitation(&user(None), Utc::now()).unwrap();
         assert!(!invitation.contains('.'));
         assert!(accepts(&tokens, &invitation, user(None)));
         let digest = bcrypt::hash("secret123", 4).unwrap();
         assert!(!accepts(&tokens, &invitation, user(Some(&digest))));
+        let access = tokens.issue_access(&user(None), Utc::now()).unwrap();
+        assert!(!signs_in(&tokens, &access, user(Some(&digest))));
     }
 }

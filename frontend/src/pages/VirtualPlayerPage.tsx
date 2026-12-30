@@ -19,12 +19,12 @@ const STRATEGY_HINT: Record<string, string> = {
 // hits and misses read off exactly like a real participant's (UserProfilePage).
 export default function VirtualPlayerPage() {
   const { key = '' } = useParams()
-  const { data, isLoading, isError } = useVirtualPlayer(key)
+  const { data, isLoading } = useVirtualPlayer(key)
 
   useDocumentTitle(data ? `Strategia: ${data.player.username}` : undefined)
 
   if (isLoading) return <Loading />
-  if (isError || !data) return <ErrorBox />
+  if (!data) return <ErrorBox />
 
   return (
     <>

@@ -9,7 +9,8 @@ import { ErrorBox, Loading } from '@/components/Status'
 import { usePoolScope } from '@/lib/pool'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
-// Only a match that has not started can be deleted, together with the bets on it.
+// Deletes the match together with the bets on it. Once it has started, the server only
+// allows that if there are none.
 function DeleteMatch({ match }: { match: MatchDetail }) {
   const navigate = useNavigate()
   const { path } = usePoolScope()
@@ -36,14 +37,14 @@ export default function MatchEditPage() {
   const { id = '' } = useParams()
   const { isAdmin } = useAuth()
   const { path } = usePoolScope()
-  const { data: match, isLoading, isError } = useMatch(id)
+  const { data: match, isLoading } = useMatch(id)
   const update = useUpdateMatch(Number(id))
 
   useDocumentTitle('Edycja meczu')
 
   if (!isAdmin) return <Navigate to={path(`/matches/${id}`)} replace />
   if (isLoading) return <Loading />
-  if (isError || !match) return <ErrorBox />
+  if (!match) return <ErrorBox />
 
   return (
     <>
@@ -53,7 +54,7 @@ export default function MatchEditPage() {
       <section className="card card-body max-w-3xl">
         <MatchForm match={match} onSave={update.mutateAsync} />
       </section>
-      {!match.started && <DeleteMatch match={match} />}
+      <DeleteMatch match={match} />
     </>
   )
 }

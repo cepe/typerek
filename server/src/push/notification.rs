@@ -1,10 +1,13 @@
 use std::collections::HashSet;
 
+use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{Connection, Result};
 use serde::Serialize;
 
 use crate::domain::{Match, Pool, Settings};
 use crate::store::{outbox, participations, pools, users};
+
+const NEWS_LIFETIME: TimeDelta = TimeDelta::hours(12);
 
 /// The payload expected by the service worker (`frontend/public/push-sw.js`).
 #[derive(Debug, Serialize)]
@@ -13,6 +16,9 @@ pub(super) struct Notification<'a> {
     pub body: &'a str,
     /// Where a click leads.
     pub url: &'a str,
+    /// It is not delivered any later than this.
+    #[serde(skip)]
+    pub expires_at: DateTime<Utc>,
 }
 
 impl Notification<'_> {
@@ -24,14 +30,15 @@ impl Notification<'_> {
     ) -> Result<()> {
         let payload = serde_json::to_string(self)
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
-        user_ids.into_iter().try_for_each(|id| outbox::enqueue(conn, id, &payload))
+        user_ids.into_iter().try_for_each(|id| outbox::enqueue(conn, id, &payload, self.expires_at))
     }
 }
 
 /// Queues an announcement to everyone who opted in.
 pub fn broadcast(conn: &Connection, title: &str, body: &str) -> Result<()> {
     let recipients = subscribers(conn, |settings| settings.push_enabled)?;
-    Notification { title, body, url: "/" }.enqueue_for(conn, recipients)
+    Notification { title, body, url: "/", expires_at: Utc::now() + NEWS_LIFETIME }
+        .enqueue_for(conn, recipients)
 }
 
 /// Queues the news that a match result was entered. Every participant who opted in gets
@@ -46,6 +53,7 @@ pub fn match_result(conn: &Connection, tournament_id: i64, game: &Match) -> Resu
             title: "Wpisano wynik meczu",
             body: &format!("{} {a}–{b} {}. Ranking zaktualizowany.", game.team_a, game.team_b),
             url: &match_url(&pool, game),
+            expires_at: Utc::now() + NEWS_LIFETIME,
         }
         .enqueue_for(conn, recipients)?;
     }
