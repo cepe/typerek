@@ -19,6 +19,7 @@ use tokio::sync::oneshot;
 use typerek::config::Vapid;
 use typerek::domain::User;
 use typerek::push;
+use typerek::services::reminders;
 use web_push_native::p256::SecretKey;
 use web_push_native::p256::elliptic_curve::{Generate, sec1::ToSec1Point};
 
@@ -66,7 +67,7 @@ async fn subscriber(app: &TestApp, name: &str) -> User {
 }
 
 fn remind(app: &TestApp) {
-    push::remind(&mut app.state.db.lock(), Utc::now()).unwrap();
+    reminders::remind(&mut app.state.db.lock(), Utc::now()).unwrap();
 }
 
 #[tokio::test]

@@ -1,0 +1,37 @@
+//! What the application does: each operation checks the rules and makes its changes in one
+//! transaction. Knows nothing about HTTP; plain reads go straight to the store.
+
+pub mod accounts;
+pub mod betting;
+pub mod notifications;
+pub mod pools;
+pub mod rankings;
+pub mod reminders;
+pub mod schedule;
+
+use thiserror::Error;
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Why an operation was refused, or failed.
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("not found")]
+    NotFound,
+    #[error("the match has already started")]
+    MatchStarted,
+    #[error("the bet is locked")]
+    BetLocked,
+    #[error("there is no bet to lock")]
+    NoBet,
+    #[error("the username is taken")]
+    UsernameTaken,
+    #[error("the pool already exists")]
+    PoolExists,
+    #[error("the user has placed bets")]
+    UserHasBets,
+    #[error("the invitation is invalid or has expired")]
+    InvalidInvitation,
+    #[error(transparent)]
+    Database(#[from] rusqlite::Error),
+}

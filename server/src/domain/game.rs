@@ -42,6 +42,11 @@ impl Match {
         self.start < now
     }
 
+    /// A result may be entered before the planned start, which closes the betting too.
+    pub fn open_for_bets(&self, now: DateTime<Utc>) -> bool {
+        !self.started(now) && !self.finished()
+    }
+
     pub fn finished(&self) -> bool {
         self.score().is_some()
     }

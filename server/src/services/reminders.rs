@@ -1,31 +1,16 @@
+//! Reminding about matches without a bet.
+
 use std::collections::HashSet;
-use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{Connection, Result};
-use tokio::time::sleep;
 
-use super::notification::{Notification, match_url, subscribers};
-use crate::app::AppState;
+use super::notifications::{Notification, match_url, subscribers};
 use crate::domain::{Match, Participation, Pool, Settings};
 use crate::store::{answers, matches, participations, pools, reminders};
 
 /// A reminder goes out once per window, given in hours before kick-off.
 const WINDOWS: [(i64, &str); 3] = [(1, "za godzinę"), (6, "za 6 godzin"), (24, "za 24 godziny")];
-
-const INTERVAL_SECS: i64 = 15 * 60;
-
-/// Queues reminders on start-up and then every quarter of an hour.
-pub async fn run_schedule(app: AppState) {
-    loop {
-        if let Err(error) = remind(&mut app.db.lock(), Utc::now()) {
-            tracing::error!(%error, "cannot queue match reminders");
-        }
-        app.push_signal.wake();
-        let wait = INTERVAL_SECS - Utc::now().timestamp().rem_euclid(INTERVAL_SECS);
-        sleep(Duration::from_secs(wait.unsigned_abs())).await;
-    }
-}
 
 /// Queues reminders for participants who have not bet on an upcoming match. Safe to
 /// repeat: every covered window is recorded, so nobody is reminded twice.

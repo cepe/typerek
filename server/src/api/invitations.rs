@@ -1,23 +1,23 @@
+use axum::Router;
 use axum::extract::{Path, State};
-use rusqlite::Connection;
+use axum::routing::{get, post};
 use serde::{Deserialize, Serialize};
 
+use super::ApiResult;
+use super::auth::Session;
 use super::extract::Json;
 use super::validation::{Field, ValidationErrors};
-use super::views::Session;
-use super::{ApiError, ApiResult};
-use crate::app::{App, AppState};
-use crate::domain::User;
-use crate::store::{participations, pools, users};
+use crate::app::AppState;
+use crate::services::accounts;
 
 const PASSWORD: Field = Field { key: "password", label: "Hasło" };
 const CONFIRMATION: Field = Field { key: "password_confirmation", label: "Powtórz hasło" };
 const MIN_PASSWORD_LENGTH: usize = 6;
 
-fn invited_user(app: &App, conn: &Connection, token: &str) -> ApiResult<User> {
-    app.tokens
-        .verify_invitation(token, |id| users::find(conn, id))?
-        .ok_or(ApiError::InvalidInvitation)
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/invitations/{token}", get(show))
+        .route("/invitations/{token}/accept", post(accept))
 }
 
 #[derive(Serialize)]
@@ -25,11 +25,11 @@ pub struct InvitationInfo {
     username: String,
 }
 
-pub async fn show(
+async fn show(
     State(app): State<AppState>,
     Path(token): Path<String>,
 ) -> ApiResult<Json<InvitationInfo>> {
-    let user = invited_user(&app, &app.db.lock(), &token)?;
+    let user = accounts::invited_user(&app.db.lock(), &app.tokens, &token)?;
     Ok(Json(InvitationInfo { username: user.username }))
 }
 
@@ -57,29 +57,16 @@ impl Acceptance {
     }
 }
 
-/// Sets the invited user's password and signs them in. New users join the newest pool;
-/// for active ones this is just a password reset.
-pub async fn accept(
+/// Sets the invited user's password and signs them in.
+async fn accept(
     State(app): State<AppState>,
     Path(token): Path<String>,
     Json(acceptance): Json<Acceptance>,
 ) -> ApiResult<Json<Session>> {
-    invited_user(&app, &app.db.lock(), &token)?;
+    accounts::invited_user(&app.db.lock(), &app.tokens, &token)?;
     acceptance.validate()?;
     let digest = app.passwords.hash(acceptance.password).await?;
-    let user = {
-        let mut conn = app.db.lock();
-        let tx = conn.transaction()?;
-        // Checked again: the invitation may have been used while hashing.
-        let invited = invited_user(&app, &tx, &token)?;
-        let user = users::activate(&tx, invited.id, &digest)?;
-        if !invited.active
-            && let Some(pool) = pools::newest(&tx)?
-        {
-            participations::join(&tx, pool.id, user.id)?;
-        }
-        tx.commit()?;
-        user
-    };
+    // Checks the invitation again: it may have been used while hashing.
+    let user = accounts::accept_invitation(&mut app.db.lock(), &app.tokens, &token, &digest)?;
     Ok(Json(Session::start(&app, user)?))
 }

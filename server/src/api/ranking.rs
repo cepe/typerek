@@ -1,16 +1,25 @@
 use std::cmp::Reverse;
 use std::sync::Arc;
 
+use axum::Router;
 use axum::extract::{Path, State};
+use axum::routing::get;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use super::extract::{CurrentUser, InPool, Json};
-use super::views::ProfileMatch;
+use super::matches::ProfileMatch;
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
 use crate::domain::{Match, Points, Progress, Standing, Strategy};
 use crate::store::matches;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/ranking", get(show))
+        .route("/ranking/history", get(history))
+        .route("/ranking/virtual_players/{key}", get(virtual_player))
+}
 
 #[derive(Serialize)]
 pub struct Ranking {
@@ -42,7 +51,7 @@ impl VirtualPlayer {
     }
 }
 
-pub async fn show(
+async fn show(
     State(app): State<AppState>,
     _: CurrentUser,
     InPool(pool): InPool,
@@ -53,7 +62,7 @@ pub async fn show(
         Vec::from(Strategy::ALL.map(|strategy| VirtualPlayer::new(strategy, &finished)));
     virtual_players.sort_by_key(|player| (Reverse(player.points), player.username));
     Ok(Json(Ranking {
-        entries: app.standings(&conn, &pool)?,
+        entries: app.rankings.standings(&app.db, &conn, &pool)?,
         rewarded_positions: pool.rewarded_positions,
         perfect_score: finished.iter().map(Match::max_payout).sum(),
         virtual_players,
@@ -91,14 +100,14 @@ impl From<Match> for FinishedMatch {
     }
 }
 
-pub async fn history(
+async fn history(
     State(app): State<AppState>,
     _: CurrentUser,
     InPool(pool): InPool,
 ) -> ApiResult<Json<History>> {
     let conn = app.db.lock();
     let finished = matches::finished(&conn, pool.tournament_id)?;
-    let series = app.history(&conn, &pool)?;
+    let series = app.rankings.history(&app.db, &conn, &pool)?;
     Ok(Json(History { matches: finished.into_iter().map(Into::into).collect(), series }))
 }
 
@@ -109,7 +118,7 @@ pub struct VirtualPlayerProfile {
 }
 
 /// A benchmark strategy's totals and what it would have bet on each started match.
-pub async fn virtual_player(
+async fn virtual_player(
     State(app): State<AppState>,
     _: CurrentUser,
     InPool(pool): InPool,

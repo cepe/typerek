@@ -1,12 +1,36 @@
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
-use serde::Deserialize;
+use axum::routing::post;
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
 
 use super::extract::{CurrentUser, Json};
-use super::views::Session;
+use super::me::CurrentUserView;
 use super::{ApiError, ApiResult};
-use crate::app::AppState;
+use crate::app::{App, AppState};
+use crate::domain::User;
 use crate::store::users;
+
+/// A fresh session, returned after signing in or accepting an invitation.
+#[derive(Serialize)]
+pub struct Session {
+    token: String,
+    user: CurrentUserView,
+}
+
+impl Session {
+    pub fn start(app: &App, user: User) -> ApiResult<Self> {
+        Ok(Self {
+            token: app.tokens.issue_access(&user, Utc::now())?,
+            user: CurrentUserView::new(app, user),
+        })
+    }
+}
+
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/auth/login", post(login)).route("/auth/logout", post(logout))
+}
 
 #[derive(Deserialize)]
 pub struct Credentials {
@@ -14,7 +38,7 @@ pub struct Credentials {
     password: String,
 }
 
-pub async fn login(
+async fn login(
     State(app): State<AppState>,
     Json(credentials): Json<Credentials>,
 ) -> ApiResult<Json<Session>> {
@@ -26,6 +50,6 @@ pub async fn login(
 }
 
 /// Sessions are stateless: the client simply discards its token.
-pub async fn logout(_: CurrentUser) -> StatusCode {
+async fn logout(_: CurrentUser) -> StatusCode {
     StatusCode::NO_CONTENT
 }

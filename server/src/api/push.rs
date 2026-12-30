@@ -1,5 +1,7 @@
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::routing::{get, post};
 use chrono::{DateTime, Utc};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
@@ -8,8 +10,15 @@ use super::extract::{Admin, CurrentUser, Json};
 use super::validation::{Field, ValidationErrors};
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
-use crate::push;
+use crate::services::{notifications, reminders};
 use crate::store::subscriptions::{self, Device, NewSubscription};
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/push/subscriptions", get(devices).post(subscribe).delete(unsubscribe))
+        .route("/push/broadcast", post(broadcast))
+        .route("/push/reminders", post(remind))
+}
 
 #[derive(Serialize)]
 pub struct DeviceView {
@@ -30,7 +39,7 @@ impl From<Device> for DeviceView {
     }
 }
 
-pub async fn devices(
+async fn devices(
     State(app): State<AppState>,
     CurrentUser(user): CurrentUser,
 ) -> ApiResult<Json<Vec<DeviceView>>> {
@@ -93,16 +102,14 @@ impl Subscription {
     }
 }
 
-pub async fn subscribe(
+async fn subscribe(
     State(app): State<AppState>,
     CurrentUser(user): CurrentUser,
     Json(request): Json<SubscribeRequest>,
 ) -> ApiResult<StatusCode> {
     request.subscription.validate()?;
-    let mut conn = app.db.lock();
-    let tx = conn.transaction()?;
-    subscriptions::save(
-        &tx,
+    notifications::subscribe(
+        &mut app.db.lock(),
         user.id,
         &NewSubscription {
             endpoint: &request.subscription.endpoint,
@@ -111,7 +118,6 @@ pub async fn subscribe(
             user_agent: request.user_agent.as_deref(),
         },
     )?;
-    tx.commit()?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -120,15 +126,12 @@ pub struct UnsubscribeRequest {
     endpoint: String,
 }
 
-pub async fn unsubscribe(
+async fn unsubscribe(
     State(app): State<AppState>,
     CurrentUser(user): CurrentUser,
     Json(request): Json<UnsubscribeRequest>,
 ) -> ApiResult<StatusCode> {
-    let mut conn = app.db.lock();
-    let tx = conn.transaction()?;
-    subscriptions::remove(&tx, user.id, &request.endpoint)?;
-    tx.commit()?;
+    notifications::unsubscribe(&mut app.db.lock(), user.id, &request.endpoint)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -139,7 +142,7 @@ pub struct Announcement {
     body: String,
 }
 
-pub async fn broadcast(
+async fn broadcast(
     State(app): State<AppState>,
     _: Admin,
     Json(announcement): Json<Announcement>,
@@ -148,17 +151,14 @@ pub async fn broadcast(
     if title.is_empty() || body.is_empty() {
         return Err(ApiError::Unprocessable("Tytuł i treść są wymagane.".to_owned()));
     }
-    let mut conn = app.db.lock();
-    let tx = conn.transaction()?;
-    push::broadcast(&tx, title, body)?;
-    tx.commit()?;
-    app.push_signal.wake();
+    notifications::broadcast(&mut app.db.lock(), title, body)?;
+    app.outbox_changed.notify_one();
     Ok(StatusCode::ACCEPTED)
 }
 
 /// Runs the reminder job now instead of waiting for the schedule.
-pub async fn remind(State(app): State<AppState>, _: Admin) -> ApiResult<StatusCode> {
-    push::remind(&mut app.db.lock(), Utc::now())?;
-    app.push_signal.wake();
+async fn remind(State(app): State<AppState>, _: Admin) -> ApiResult<StatusCode> {
+    reminders::remind(&mut app.db.lock(), Utc::now())?;
+    app.outbox_changed.notify_one();
     Ok(StatusCode::ACCEPTED)
 }

@@ -3,7 +3,7 @@ use std::time::Duration;
 use anyhow::Result;
 use chrono::{TimeDelta, Utc};
 use futures_util::{FutureExt, StreamExt, stream};
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use super::client::{DeliveryError, PushClient};
@@ -17,16 +17,6 @@ const POLL_INTERVAL: Duration = Duration::from_mins(1);
 /// How many messages are sent at the same time, so that one slow push service does not
 /// hold up the others.
 const CONCURRENCY: usize = 8;
-
-/// Tells the worker that new messages were queued.
-#[derive(Default)]
-pub struct WorkerSignal(Notify);
-
-impl WorkerSignal {
-    pub fn wake(&self) {
-        self.0.notify_one();
-    }
-}
 
 /// Delivers queued messages as they appear, until `stop` is sent or dropped. Expired
 /// ones are discarded, and without VAPID keys all are, so that enabling push later releases no backlog.
@@ -43,7 +33,7 @@ pub async fn run_worker(app: AppState, stop: oneshot::Receiver<()>) -> Result<()
         tokio::select! {
             () = stop.clone() => return Ok(()),
             // The poll picks up retries; new messages wake the worker at once.
-            _ = timeout(POLL_INTERVAL, app.push_signal.0.notified()) => {}
+            _ = timeout(POLL_INTERVAL, app.outbox_changed.notified()) => {}
         }
     }
 }

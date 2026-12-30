@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use typerek::api;
 use typerek::app::{App, AppState};
+use typerek::auth::Passwords;
 use typerek::config::{Config, Vapid};
 use typerek::domain::{Pool, Settings, User};
-use typerek::passwords::Passwords;
 use typerek::store::{Db, Timestamp, participations, pools, users};
 
 /// The lowest cost bcrypt accepts, to keep the tests fast.

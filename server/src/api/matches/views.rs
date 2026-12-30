@@ -1,5 +1,3 @@
-//! Response bodies shared by several endpoints.
-
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
@@ -7,8 +5,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use crate::app::App;
-use crate::domain::{Answer, Bet, Match, Odds, Player, Points, Pool, Settings, Standing, User};
-use crate::store::{participations, users};
+use crate::domain::{Answer, Bet, Match, Odds, Player, Points, Pool, Standing, User};
 
 #[derive(Serialize)]
 pub struct MatchView {
@@ -111,83 +108,13 @@ impl ProfileMatch {
     }
 }
 
-/// A user as shown on the admin list.
-#[derive(Serialize)]
-pub struct UserView {
-    id: i64,
-    username: String,
-    admin: bool,
-    active: bool,
-    /// Whether they have settled up for the pool; `None` if they do not take part in it.
-    fin: Option<bool>,
-    invited_by: Option<String>,
-}
-
-impl UserView {
-    pub fn new(user: User, fin: Option<bool>, invited_by: Option<String>) -> Self {
-        Self {
-            id: user.id,
-            username: user.username,
-            admin: user.admin,
-            active: user.active,
-            fin,
-            invited_by,
-        }
-    }
-
-    pub fn load(conn: &Connection, pool_id: Option<i64>, user: User) -> rusqlite::Result<Self> {
-        let inviter = user.invited_by_id.map(|id| users::find(conn, id)).transpose()?.flatten();
-        let participation =
-            pool_id.map(|id| participations::find(conn, id, user.id)).transpose()?.flatten();
-        Ok(Self::new(user, participation.map(|p| p.fin), inviter.map(|inviter| inviter.username)))
-    }
-}
-
-/// The signed-in user with the app-level constants the SPA reads once at sign-in.
-#[derive(Serialize)]
-pub struct CurrentUserView {
-    id: i64,
-    username: String,
-    admin: bool,
-    discord_url: Option<String>,
-    settings: Settings,
-}
-
-impl CurrentUserView {
-    pub fn new(app: &App, user: User) -> Self {
-        Self {
-            id: user.id,
-            username: user.username,
-            admin: user.admin,
-            discord_url: app.config.discord_url.clone(),
-            settings: user.settings,
-        }
-    }
-}
-
-/// A fresh session, returned after signing in or accepting an invitation.
-#[derive(Serialize)]
-pub struct Session {
-    token: String,
-    user: CurrentUserView,
-}
-
-impl Session {
-    pub fn start(app: &App, user: User) -> super::ApiResult<Self> {
-        Ok(Self {
-            token: app.tokens.issue_access(&user, Utc::now())?,
-            user: CurrentUserView::new(app, user),
-        })
-    }
-}
-
 /// The pool's ranking as of now, listed alphabetically.
 pub fn alphabetical_standings(
     app: &App,
     conn: &Connection,
     pool: &Pool,
 ) -> rusqlite::Result<Vec<Standing>> {
-    let mut standings = app.standings(conn, pool)?.to_vec();
+    let mut standings = app.rankings.standings(&app.db, conn, pool)?.to_vec();
     standings.sort_by_cached_key(|s| crate::domain::collation_key(&s.user.username));
     Ok(standings)
 }

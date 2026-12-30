@@ -1,14 +1,9 @@
-//! Web Push notifications.
-//!
-//! Notifications are queued in the database, in the same transaction as the change
-//! that caused them, and delivered by a background worker.
+//! Delivery of Web Push notifications, which the services queue in the database.
 
 mod client;
-mod notification;
-mod reminders;
+mod schedule;
 mod worker;
 
 pub use client::generate_keys;
-pub use notification::{broadcast, match_result};
-pub use reminders::{remind, run_schedule};
-pub use worker::{WorkerSignal, run_worker};
+pub use schedule::run_schedule;
+pub use worker::run_worker;

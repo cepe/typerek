@@ -1,22 +1,66 @@
 use std::collections::HashMap;
 
+use axum::Router;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, patch, post};
 use chrono::Utc;
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use super::extract::{Admin, CurrentUser, Id, InPool, Json};
 use super::headers::base_url;
+use super::matches::ProfileMatch;
 use super::validation::{Field, ValidationErrors};
-use super::views::{ProfileMatch, UserView};
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
 use crate::domain::{Bet, User};
+use crate::services::{accounts, pools};
 use crate::store::{answers, matches, participations, users};
 
-const USERNAME: Field = Field { key: "username", label: "Login" };
+pub const USERNAME: Field = Field { key: "username", label: "Login" };
 
-pub async fn index(
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/users", get(list).post(create))
+        .route("/users/{id}", get(show).delete(delete))
+        .route("/users/{id}/fin", patch(toggle_fin))
+        .route("/users/{id}/resend-invitation", post(resend_invitation))
+}
+
+/// A user as shown on the admin list.
+#[derive(Serialize)]
+pub struct UserView {
+    id: i64,
+    username: String,
+    admin: bool,
+    active: bool,
+    /// Whether they have settled up for the pool; `None` if they do not take part in it.
+    fin: Option<bool>,
+    invited_by: Option<String>,
+}
+
+impl UserView {
+    pub fn new(user: User, fin: Option<bool>, invited_by: Option<String>) -> Self {
+        Self {
+            id: user.id,
+            username: user.username,
+            admin: user.admin,
+            active: user.active,
+            fin,
+            invited_by,
+        }
+    }
+
+    pub fn load(conn: &Connection, pool_id: Option<i64>, user: User) -> rusqlite::Result<Self> {
+        let inviter = user.invited_by_id.map(|id| users::find(conn, id)).transpose()?.flatten();
+        let participation =
+            pool_id.map(|id| participations::find(conn, id, user.id)).transpose()?.flatten();
+        Ok(Self::new(user, participation.map(|p| p.fin), inviter.map(|inviter| inviter.username)))
+    }
+}
+
+async fn list(
     State(app): State<AppState>,
     _: Admin,
     pool: Option<InPool>,
@@ -69,7 +113,7 @@ pub struct NewUser {
     username: String,
 }
 
-pub async fn create(
+async fn create(
     State(app): State<AppState>,
     Admin(admin): Admin,
     pool: Option<InPool>,
@@ -78,19 +122,13 @@ pub async fn create(
 ) -> ApiResult<(StatusCode, Json<Invitation>)> {
     let mut errors = ValidationErrors::default();
     errors.require_text(USERNAME, &new.username);
-    let user = {
-        let conn = app.db.lock();
-        if users::find_by_username(&conn, &new.username)?.is_some() {
-            errors.add(USERNAME, "zostało już zajęte");
-        }
-        errors.into_result()?;
-        users::invite(&conn, &new.username, Some(admin.id))?
-    };
+    errors.into_result()?;
+    let user = accounts::invite(&mut app.db.lock(), &new.username, &admin)?;
     Ok((StatusCode::CREATED, Json(invitation(&app, pool, user, &headers)?)))
 }
 
 /// Also serves as a password reset for users who are already active.
-pub async fn resend_invitation(
+async fn resend_invitation(
     State(app): State<AppState>,
     _: Admin,
     pool: Option<InPool>,
@@ -115,7 +153,7 @@ struct ProfileOwner {
 }
 
 /// A user's bets in the pool on the matches that have already started.
-pub async fn show(
+async fn show(
     State(app): State<AppState>,
     _: CurrentUser,
     InPool(pool): InPool,
@@ -136,32 +174,18 @@ pub async fn show(
     }))
 }
 
-/// Deletes a user who never placed a bet; the others belong to the history.
-pub async fn destroy(State(app): State<AppState>, _: Admin, Id(id): Id) -> ApiResult<StatusCode> {
-    let conn = app.db.lock();
-    users::find(&conn, id)?.ok_or(ApiError::NotFound)?;
-    if answers::any_of_user(&conn, id)? {
-        return Err(ApiError::Unprocessable("Nie można usunąć gracza, który ma typy.".to_owned()));
-    }
-    users::delete(&conn, id)?;
+async fn delete(State(app): State<AppState>, _: Admin, Id(id): Id) -> ApiResult<StatusCode> {
+    accounts::delete(&mut app.db.lock(), id)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Marks the user as settled up for the pool, adding them to it if needed, or takes that
-/// back. They stay in the pool either way.
-pub async fn toggle_fin(
+async fn toggle_fin(
     State(app): State<AppState>,
     _: Admin,
     InPool(pool): InPool,
     Id(id): Id,
 ) -> ApiResult<Json<UserView>> {
     let mut conn = app.db.lock();
-    let tx = conn.transaction()?;
-    let user = users::find(&tx, id)?.ok_or(ApiError::NotFound)?;
-    let fin = participations::find(&tx, pool.id, id)?.is_some_and(|p| p.fin);
-    participations::join(&tx, pool.id, id)?;
-    participations::set_fin(&tx, pool.id, id, !fin)?;
-    let view = UserView::load(&tx, Some(pool.id), user)?;
-    tx.commit()?;
-    Ok(Json(view))
+    let user = pools::toggle_fin(&mut conn, &pool, id)?;
+    Ok(Json(UserView::load(&conn, Some(pool.id), user)?))
 }

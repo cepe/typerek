@@ -6,7 +6,8 @@ use serde::Serialize;
 use thiserror::Error;
 
 use super::validation::{Field, ValidationErrors};
-use crate::betting::BettingError;
+use super::{pools, users};
+use crate::services;
 
 pub type ApiResult<T> = Result<T, ApiError>;
 
@@ -47,10 +48,10 @@ struct Details<'a> {
 }
 
 impl ApiError {
-    /// A required field was left out.
-    pub fn blank(field: Field) -> Self {
+    /// A single field has an unacceptable value.
+    pub fn invalid(field: Field, message: &str) -> Self {
         let mut errors = ValidationErrors::default();
-        errors.require_present(field, "");
+        errors.add(field, message);
         Self::Validation(errors)
     }
 
@@ -102,12 +103,20 @@ impl From<anyhow::Error> for ApiError {
     }
 }
 
-impl From<BettingError> for ApiError {
-    fn from(error: BettingError) -> Self {
+impl From<services::Error> for ApiError {
+    fn from(error: services::Error) -> Self {
+        use services::Error;
+        let refused = |message: &str| Self::Unprocessable(message.to_owned());
         match error {
-            BettingError::MatchNotFound => Self::NotFound,
-            BettingError::Database(error) => error.into(),
-            rejected => Self::Unprocessable(rejected.to_string()),
+            Error::NotFound => Self::NotFound,
+            Error::InvalidInvitation => Self::InvalidInvitation,
+            Error::MatchStarted => refused("Mecz już się rozpoczął."),
+            Error::BetLocked => refused("Typ jest zablokowany."),
+            Error::NoBet => refused("Najpierw zatypuj mecz."),
+            Error::UserHasBets => refused("Nie można usunąć gracza, który ma typy."),
+            Error::UsernameTaken => Self::invalid(users::USERNAME, "zostało już zajęte"),
+            Error::PoolExists => Self::invalid(pools::TOURNAMENT, "już istnieje"),
+            Error::Database(error) => error.into(),
         }
     }
 }

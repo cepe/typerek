@@ -1,14 +1,45 @@
+use axum::Router;
 use axum::extract::State;
+use axum::routing::{get, patch};
 use serde::{Deserialize, Serialize};
 
 use super::ApiResult;
 use super::extract::{CurrentUser, Json};
-use super::views::CurrentUserView;
-use crate::app::AppState;
-use crate::domain::{Settings, Theme};
+use crate::app::{App, AppState};
+use crate::domain::{Settings, Theme, User};
+use crate::services::accounts;
 use crate::store::users;
 
-pub async fn show(
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/me", get(show))
+        .route("/me/settings", patch(update_settings))
+        .route("/me/settings/stats", get(settings_stats))
+}
+
+/// The signed-in user with the app-level constants the SPA reads once at sign-in.
+#[derive(Serialize)]
+pub struct CurrentUserView {
+    id: i64,
+    username: String,
+    admin: bool,
+    discord_url: Option<String>,
+    settings: Settings,
+}
+
+impl CurrentUserView {
+    pub fn new(app: &App, user: User) -> Self {
+        Self {
+            id: user.id,
+            username: user.username,
+            admin: user.admin,
+            discord_url: app.config.discord_url.clone(),
+            settings: user.settings,
+        }
+    }
+}
+
+async fn show(
     State(app): State<AppState>,
     CurrentUser(user): CurrentUser,
 ) -> ApiResult<Json<CurrentUserView>> {
@@ -78,17 +109,14 @@ pub struct SettingsResponse {
     settings: Settings,
 }
 
-pub async fn update_settings(
+async fn update_settings(
     State(app): State<AppState>,
     CurrentUser(user): CurrentUser,
     Json(request): Json<SettingsRequest>,
 ) -> ApiResult<Json<SettingsResponse>> {
-    let mut conn = app.db.lock();
-    let tx = conn.transaction()?;
-    let settings = users::update_settings(&tx, user.id, |settings| {
+    let settings = accounts::update_settings(&mut app.db.lock(), user.id, |settings| {
         request.settings.apply_to(settings, user.id);
     })?;
-    tx.commit()?;
     Ok(Json(SettingsResponse { settings }))
 }
 
@@ -107,7 +135,7 @@ pub struct SettingsStats {
     theme: usize,
 }
 
-pub async fn settings_stats(
+async fn settings_stats(
     State(app): State<AppState>,
     _: CurrentUser,
 ) -> ApiResult<Json<SettingsStats>> {

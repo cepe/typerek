@@ -7,9 +7,10 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 use tracing_subscriber::EnvFilter;
 use typerek::app::{App, AppState};
+use typerek::auth::Passwords;
 use typerek::config::{self, Config};
-use typerek::passwords::Passwords;
-use typerek::store::{Db, users};
+use typerek::services::accounts;
+use typerek::store::Db;
 use typerek::{api, import, push};
 
 const USAGE: &str = "\
@@ -103,12 +104,8 @@ async fn create_admin(app: &App) -> Result<()> {
         config::optional("TYPEREK_ADMIN_PASSWORD").context("TYPEREK_ADMIN_PASSWORD must be set")?;
     let digest = app.passwords.hash(password).await?;
 
-    let mut conn = app.db.lock();
-    let tx = conn.transaction()?;
-    let user = users::invite(&tx, &username, None).context("cannot create the user")?;
-    users::activate(&tx, user.id, &digest)?;
-    users::make_admin(&tx, user.id)?;
-    tx.commit()?;
+    accounts::create_admin(&mut app.db.lock(), &username, &digest)
+        .context("cannot create the user")?;
     println!("Created admin {username}");
     Ok(())
 }
