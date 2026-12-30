@@ -165,6 +165,10 @@ export interface Match {
   my_locked: boolean
 }
 
+// How a match to add relates to those already there. The last two may be
+// about a match whose teams were unknown, or that was moved.
+export type ImportedMatch = 'new' | 'existing' | 'slot_taken' | 'other_time'
+
 export interface Participant {
   user: { id: number; username: string }
   result: BetType | null

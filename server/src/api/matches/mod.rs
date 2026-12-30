@@ -6,7 +6,7 @@ mod views;
 use std::collections::HashMap;
 
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::routing;
 use chrono::Utc;
@@ -19,14 +19,22 @@ use super::extract::{CurrentUser, Id, InPool, Json, Scorekeeper};
 use super::{ApiError, ApiResult};
 use crate::app::{App, AppState};
 use crate::domain::{Answer, Bet, Match, Pool, User};
+use crate::services::schedule::Imported;
 use crate::services::{betting, schedule};
 use crate::store::{answers, matches};
 
 pub use self::views::ProfileMatch;
 
+/// Enough for the whole schedule of a tournament.
+const MAX_SCHEDULE: usize = 128 * 1024;
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/matches", routing::get(list).post(create))
+        .route(
+            "/matches/batch",
+            routing::post(import).put(update_many).layer(DefaultBodyLimit::max(MAX_SCHEDULE)),
+        )
         .route("/matches/{id}", routing::get(get).put(update).patch(update).delete(delete))
         .route("/matches/{id}/bet", routing::put(place_bet))
         .route("/matches/{id}/lock", routing::put(set_lock))
@@ -93,6 +101,53 @@ async fn create(
     let conn = app.db.lock();
     let game = schedule::create_match(&conn, &pool, game)?;
     Ok((StatusCode::CREATED, Json(detail(&app, &conn, &pool, game, &user)?)))
+}
+
+#[derive(Deserialize)]
+pub struct ImportRequest {
+    matches: Vec<MatchPatch>,
+    /// Only tell what would happen.
+    #[serde(default)]
+    dry_run: bool,
+}
+
+/// Adds a whole schedule. Tells about each match, in the same order, whether it was new.
+async fn import(
+    State(app): State<AppState>,
+    Scorekeeper { pool, .. }: Scorekeeper,
+    Json(request): Json<ImportRequest>,
+) -> ApiResult<Json<Vec<Imported>>> {
+    let games: Vec<Match> =
+        request.matches.into_iter().map(MatchPatch::into_match).collect::<ApiResult<_>>()?;
+    let mut conn = app.db.lock();
+    Ok(Json(schedule::import_matches(&mut conn, &pool, &games, request.dry_run)?))
+}
+
+#[derive(Deserialize)]
+pub struct BatchUpdate {
+    matches: Vec<UpdateOfOne>,
+}
+
+#[derive(Deserialize)]
+struct UpdateOfOne {
+    id: i64,
+    #[serde(flatten)]
+    patch: MatchPatch,
+}
+
+async fn update_many(
+    State(app): State<AppState>,
+    Scorekeeper { pool, .. }: Scorekeeper,
+    Json(request): Json<BatchUpdate>,
+) -> ApiResult<StatusCode> {
+    let changes = request
+        .matches
+        .into_iter()
+        .map(|update| Ok((update.id, update.patch.into_changes()?)))
+        .collect::<ApiResult<_>>()?;
+    schedule::edit_matches(&mut app.db.lock(), &pool, Utc::now(), changes)?;
+    app.outbox_changed.notify_one();
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn update(

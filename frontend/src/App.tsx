@@ -13,6 +13,7 @@ import AdminPushPage from '@/pages/AdminPushPage'
 import TournamentsPage from '@/pages/TournamentsPage'
 import PlayerPage from '@/pages/PlayerPage'
 import MatchNewPage from '@/pages/MatchNewPage'
+import MatchesBatchPage from '@/pages/MatchesBatchPage'
 import UsersPage, { NewestPoolUsers } from '@/pages/UsersPage'
 import UserProfilePage from '@/pages/UserProfilePage'
 import PoolGate, { DefaultPool } from '@/components/PoolGate'
@@ -39,6 +40,7 @@ export default function App() {
             <Route index element={<Navigate to="matches" replace />} />
             <Route path="matches" element={<MatchesPage />} />
             <Route path="matches/new" element={<MatchNewPage />} />
+            <Route path="matches/batch" element={<MatchesBatchPage />} />
             <Route path="matches/:id" element={<MatchPage />} />
             <Route path="matches/:id/edit" element={<MatchEditPage />} />
             <Route path="ranking" element={<RankingPage />} />

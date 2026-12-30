@@ -122,14 +122,19 @@ export default function MatchesPage() {
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2">
           <i className="fas fa-futbol text-brand" aria-hidden="true" /> Mecze
         </h1>
         {pool?.can_manage_matches && (
-          <PoolLink to="/matches/new" className="btn btn-outline btn-sm">
-            <i className="fas fa-plus" aria-hidden="true" /> Dodaj mecz
-          </PoolLink>
+          <div className="flex gap-2">
+            <PoolLink to="/matches/batch" className="btn btn-outline btn-sm">
+              <i className="fas fa-list" aria-hidden="true" /> Wiele meczów
+            </PoolLink>
+            <PoolLink to="/matches/new" className="btn btn-outline btn-sm">
+              <i className="fas fa-plus" aria-hidden="true" /> Dodaj mecz
+            </PoolLink>
+          </div>
         )}
       </div>
 

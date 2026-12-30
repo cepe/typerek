@@ -28,6 +28,11 @@ under *Zaproszenia*. There are two kinds of invitations:
   after signing in, and join or decline. All players of another league, such as the previous
   edition, can be invited at once.
 
+The whole schedule can be added at once: *Mecze* → *Wiele meczów* takes a match in each line,
+with the start in Polish time, and shows them before adding. Pasting it again adds only what is
+missing, and asks about matches that may have been moved. The other tab edits the teams, times
+and odds of all matches to come, for instance once the pairs of the next round are known.
+
 Only administrators and those who invite to a league can join it without an invitation.
 Players see only the leagues they take part in, are invited to or help to run. Administrators
 see everything, and only they add tournaments, delete accounts and reset passwords. They can

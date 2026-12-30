@@ -2,11 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import api, { ApiClientError } from './client'
 import { useCurrentPool, usePoolScope } from '@/lib/pool'
+import type { NewMatch } from '@/lib/schedule'
 import type {
   AccountMerge,
   Answer,
   BetType,
   Career,
+  ImportedMatch,
   InvitationCreated,
   InvitationInfo,
   InvitationLink,
@@ -203,6 +205,29 @@ export function useUpdateMatch(id: number) {
   return useMatchMutation((attributes: Record<string, unknown>, url) =>
     api.put<MatchDetail>(url(`/matches/${id}`), attributes),
   )
+}
+
+// Tells what adding the matches would do, without adding them.
+export function useScheduleCheck() {
+  const pool = usePoolScope()
+  return useMutation({
+    mutationFn: (matches: NewMatch[]) =>
+      api.post<ImportedMatch[]>(pool.api('/matches/batch'), { matches, dry_run: true }),
+  })
+}
+
+// Adds the matches that are not there yet, all or none.
+export function useImportMatches() {
+  return useMatchMutation((matches: NewMatch[], url) =>
+    api.post<ImportedMatch[]>(url('/matches/batch'), { matches }),
+  )
+}
+
+export type MatchChange = { id: number } & Record<string, string | number | null>
+
+// Changes several matches that have not started, all or none.
+export function useUpdateMatches() {
+  return useMatchMutation((matches: MatchChange[], url) => api.put<null>(url('/matches/batch'), { matches }))
 }
 
 export function useDeleteMatch() {
