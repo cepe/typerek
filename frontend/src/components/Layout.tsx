@@ -26,6 +26,9 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   const linkClass = ({ isActive }: { isActive: boolean }) => `nav-link${isActive ? ' nav-link-active' : ''}`
 
+  // Those who help to run a league have more in the menu, which leaves no room for these labels.
+  const labelClass = canInvite ? 'lg:hidden' : ''
+
   // Mobile bottom tab bar links: a column-stacked icon + label, brand-tinted when
   // active.
   const bottomLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -38,11 +41,19 @@ export default function Layout({ children }: { children: ReactNode }) {
     // footer or the last content row (plus the iOS home-indicator safe area).
     <div className="flex min-h-screen flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0">
       <header className="bg-header text-white shadow-sm">
-        <nav className="container-app flex flex-wrap items-center justify-between gap-x-8 gap-y-2 py-3">
-          <div className="flex w-full items-center justify-between lg:w-auto">
-            <Link to="/" className="flex items-center gap-2 text-lg font-bold text-white hover:text-white">
-              <i className="fas fa-futbol" aria-hidden="true" />
-              Typerek <span className="font-normal opacity-80">{pool && poolTitle(pool)}</span>
+        <nav className="container-app flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 lg:flex-nowrap">
+          <div className="flex w-full items-center justify-between lg:w-auto lg:min-w-0">
+            <Link to="/" className="flex min-w-0 items-center gap-2 text-white hover:text-white">
+              <i className="fas fa-futbol text-lg" aria-hidden="true" />
+              {/* Under the name of the app, as next to it a long one would push the menu out of the row. */}
+              <span className="min-w-0 leading-tight">
+                <span className="block text-lg font-bold leading-tight">Typerek</span>
+                {pool && (
+                  <span className="block truncate text-xs opacity-80 lg:max-w-44" title={poolTitle(pool)}>
+                    {poolTitle(pool)}
+                  </span>
+                )}
+              </span>
             </Link>
             <button
               type="button"
@@ -99,21 +110,21 @@ export default function Layout({ children }: { children: ReactNode }) {
             </ul>
 
             <div className="mt-2 flex items-center gap-1 border-t border-white/20 pt-2 lg:mt-0 lg:border-0 lg:pt-0">
-              <div className="px-3 text-sm leading-tight text-white/90">
-                <div className="font-semibold">
+              <div className="min-w-0 px-3 text-sm leading-tight text-white/90">
+                <div className="truncate font-semibold lg:max-w-36" title={user?.username}>
                   <i className="fas fa-user" aria-hidden="true" /> {user?.username}
                 </div>
                 {standing && (
-                  <Link to={path('/ranking')} className="block text-xs text-white/70 hover:text-white">
+                  <Link to={path('/ranking')} className="block text-xs text-white/70 hover:text-white lg:whitespace-nowrap">
                     {standing.position}. miejsce · {pointsDisplay(standing.points)} pkt
                   </Link>
                 )}
               </div>
-              <NavLink to="/settings" className={linkClass} onClick={() => setOpen(false)}>
-                <i className="fas fa-cog" aria-hidden="true" /> Ustawienia
+              <NavLink to="/settings" className={linkClass} title="Ustawienia" onClick={() => setOpen(false)}>
+                <i className="fas fa-cog" aria-hidden="true" /> <span className={labelClass}>Ustawienia</span>
               </NavLink>
-              <button type="button" onClick={handleSignOut} className="nav-link">
-                <i className="fas fa-right-from-bracket" aria-hidden="true" /> Wyloguj
+              <button type="button" onClick={handleSignOut} className="nav-link" title="Wyloguj">
+                <i className="fas fa-right-from-bracket" aria-hidden="true" /> <span className={labelClass}>Wyloguj</span>
               </button>
             </div>
           </div>
