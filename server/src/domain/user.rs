@@ -1,3 +1,5 @@
+use chrono::{DateTime, Utc};
+
 use super::Settings;
 
 #[derive(Clone, Debug)]
@@ -11,6 +13,8 @@ pub struct User {
     /// Whether the invitation was accepted.
     pub active: bool,
     pub settings: Settings,
+    /// Also changes when a deleted account is brought back.
+    pub created_at: DateTime<Utc>,
 }
 
 impl User {

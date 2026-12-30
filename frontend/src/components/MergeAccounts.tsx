@@ -140,7 +140,7 @@ export default function MergeAccounts({ user }: { user: Account }) {
     if (!latest) return
     const renamed = latest.kept_username !== user.username
     const question =
-      `Rozłączyć konta ${latest.kept_username} i ${latest.removed_username}? To drugie wróci bez hasła i ról.` +
+      `Rozłączyć konta ${latest.kept_username} i ${latest.removed_username}? To drugie wróci bez hasła, ról i ustawień.` +
       (renamed ? ` Login tego konta zmieni się z ${user.username} na ${latest.kept_username}, więc daj znać tej osobie.` : '')
     if (!window.confirm(question)) return
     undo.mutate(latest.id, { onSuccess: () => void (me?.id === user.id && refresh()) })

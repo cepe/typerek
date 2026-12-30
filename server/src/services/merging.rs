@@ -51,7 +51,8 @@ pub fn plan(conn: &Connection, first: i64, second: i64) -> Result<Plan> {
             return Err(Error::PlayedTogether(season.pool.clone()));
         }
     }
-    let newest = |side: &Side| side.seasons.first().map(|season| season.pool.id);
+    // Of two participations in the same pool, the one with bets stays.
+    let newest = |side: &Side| side.seasons.first().map(|s| (s.pool.id, s.has_bets));
     let named = if newest(&removed) > newest(&kept) { &removed } else { &kept };
     Ok(Plan {
         username: named.user.username.clone(),

@@ -65,13 +65,17 @@ impl Tokens {
     }
 
     /// Finds the invited user and the id of the pool they are invited to, provided the
-    /// invitation is still valid for them.
+    /// invitation is still valid for them. One from before the account was created, or
+    /// brought back, is not.
     pub fn verify_invitation<E>(
         &self,
         token: &str,
         find_user: impl FnOnce(i64) -> std::result::Result<Option<User>, E>,
     ) -> std::result::Result<Option<(User, Option<i64>)>, E> {
-        self.invitation.verify(&token.replace('~', "."), find_user)
+        let invited = self.invitation.verify(&token.replace('~', "."), find_user)?;
+        Ok(invited
+            .filter(|(user, claims)| claims.exp >= (user.created_at + INVITATION_TTL).timestamp())
+            .map(|(user, claims)| (user, claims.pool)))
     }
 }
 
@@ -97,7 +101,7 @@ impl Key {
         &self,
         token: &str,
         find_user: impl FnOnce(i64) -> std::result::Result<Option<User>, E>,
-    ) -> std::result::Result<Option<(User, Option<i64>)>, E> {
+    ) -> std::result::Result<Option<(User, Claims)>, E> {
         let validation = Validation { leeway: 0, ..Validation::default() };
         let Ok(token) = decode::<Claims>(token, &self.decoding, &validation) else {
             return Ok(None);
@@ -105,7 +109,7 @@ impl Key {
         let user = find_user(token.claims.sub)?;
         Ok(user
             .filter(|user| password_fingerprint(user) == token.claims.pwd.as_deref())
-            .map(|user| (user, token.claims.pool)))
+            .map(|user| (user, token.claims)))
     }
 }
 
@@ -128,6 +132,7 @@ mod tests {
             invited_by_id: None,
             active: false,
             settings: Settings::default(),
+            created_at: Utc::now() - TimeDelta::days(1),
         }
     }
 
@@ -162,6 +167,16 @@ mod tests {
         let access = tokens.issue_access(&user(None), Utc::now()).unwrap();
         assert!(!signs_in(&tokens, &invitation.replace('~', "."), user(None)));
         assert!(!accepts(&tokens, &access, user(None)));
+    }
+
+    #[test]
+    fn invitations_from_before_the_account_was_brought_back_are_void() {
+        let tokens = tokens_signed_with("secret");
+        let hours_ago = |hours| Utc::now() - TimeDelta::hours(hours);
+        let invitation = tokens.issue_invitation(&user(None), None, hours_ago(2)).unwrap();
+        assert!(accepts(&tokens, &invitation, user(None)));
+        let brought_back = User { created_at: hours_ago(1), ..user(None) };
+        assert!(!accepts(&tokens, &invitation, brought_back));
     }
 
     #[test]

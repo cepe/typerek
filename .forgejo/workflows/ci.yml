@@ -60,6 +60,7 @@ jobs:
           TARGET: ${{ vars.DEPLOY_TARGET }}
           HOST_KEY: ${{ vars.DEPLOY_HOST_KEY }}
         run: |
+          : "${KEY:?}" "${TARGET:?}" "${HOST_KEY:?}"
           umask 077
           printf '%s\n' "$KEY" > key
           printf '%s\n' "$HOST_KEY" > known_hosts

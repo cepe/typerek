@@ -363,5 +363,7 @@ export function useUndoMerge(id: number) {
   return useMutation({
     mutationFn: (merge: number) => api.delete<Account>(`/users/${id}/merges/${merge}`),
     onSuccess: () => void qc.invalidateQueries(),
+    // Someone else may have undone it already.
+    onError: () => void qc.invalidateQueries({ queryKey: ['merges', 'latest', id] }),
   })
 }

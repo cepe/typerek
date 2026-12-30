@@ -3,6 +3,7 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
+use chrono::{TimeDelta, Utc};
 use common::{Game, Response, TestApp};
 use serde_json::json;
 use typerek::domain::User;
@@ -251,4 +252,28 @@ async fn session_of_the_removed_account_ends_for_good() {
     assert_eq!(me().await, StatusCode::UNAUTHORIZED);
     undo(&app, &admin, &a).await;
     assert_eq!(me().await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn invitation_used_before_the_merge_stays_void_after_undo() {
+    let app = TestApp::new();
+    let admin = app.admin();
+    let (a, b) = (app.user("a"), invited(&app, "b"));
+    app.state.db.lock().execute("UPDATE users SET created_at = '2026-01-01 00:00:00'", []).unwrap();
+    let hour_ago = Utc::now() - TimeDelta::hours(1);
+    let token = app.state.tokens.issue_invitation(&b, None, hour_ago).unwrap();
+    let path = format!("/api/v1/invitations/{token}");
+    assert_eq!(app.request(Method::GET, &path, None, None).await.status, StatusCode::OK);
+    merge(&app, &admin, &a, &b).await;
+    undo(&app, &admin, &a).await;
+    assert_eq!(app.request(Method::GET, &path, None, None).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn username_follows_the_bets_when_both_are_in_the_newest_edition() {
+    let app = TestApp::new();
+    let admin = app.admin();
+    let (a, b) = (app.user("a"), app.user("b"));
+    app.answer(app.game(&Game::upcoming()), &b, "tie");
+    assert_eq!(merge(&app, &admin, &a, &b).await.json["username"], "b");
 }

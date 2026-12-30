@@ -27,6 +27,7 @@ fn from_row(row: &Row<'_>) -> Result<User> {
         invited_by_id: row.get("invited_by_id")?,
         active: row.get::<_, Option<Timestamp>>("invitation_accepted_at")?.is_some(),
         settings: row.get("settings")?,
+        created_at: row.get::<_, Timestamp>("created_at")?.0,
     })
 }
 
