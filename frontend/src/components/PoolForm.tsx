@@ -13,7 +13,10 @@ export default function PoolForm({ pool, onDone }: { pool?: Pool; onDone: () => 
   const [rewarded, setRewarded] = useState(String(pool?.rewarded_positions ?? 5))
 
   // The button that opens the form may be far below it.
-  useEffect(() => form.current?.scrollIntoView({ block: 'nearest' }), [])
+  useEffect(() => {
+    // Not returned: newer browsers give a promise, which React would call as a cleanup.
+    form.current?.scrollIntoView({ block: 'nearest' })
+  }, [])
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()

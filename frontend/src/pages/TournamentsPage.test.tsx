@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import TournamentsPage from './TournamentsPage'
@@ -43,4 +43,14 @@ it('lets those who invite people reach their league even if they do not play in 
 
 it('lets those who manage the matches reach a tournament they did not play in', async () => {
   expect(await listed(false, 0, 2)).toEqual(['Invited', 'Played', 'Missed'])
+})
+
+it('closes the form when editing is cancelled', async () => {
+  // Newer browsers return a promise here.
+  Element.prototype.scrollIntoView = (async () => {}) as unknown as Element['scrollIntoView']
+  await listed(true)
+  fireEvent.click(screen.getByLabelText('Edytuj Played'))
+  fireEvent.click(screen.getByText('Anuluj'))
+  expect(screen.queryByText('Anuluj')).toBeNull()
+  expect(screen.getByText('Played')).toBeTruthy()
 })
