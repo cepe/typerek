@@ -35,8 +35,10 @@ export default function MatchForm({ match, onSave }: MatchFormProps) {
     win_tie_b: oddsString(match?.odds.win_tie_b),
     not_tie: oddsString(match?.odds.not_tie),
   })
-  const [resultA, setResultA] = useState(match?.result_a?.toString() ?? '')
-  const [resultB, setResultB] = useState(match?.result_b?.toString() ?? '')
+  // As the form was opened: the match may be refetched while it is being edited.
+  const [initialResult] = useState([match?.result_a?.toString() ?? '', match?.result_b?.toString() ?? ''])
+  const [resultA, setResultA] = useState(initialResult[0])
+  const [resultB, setResultB] = useState(initialResult[1])
 
   const oddsLocked = match?.started ?? false
   const resultLocked = !oddsLocked
@@ -54,7 +56,8 @@ export default function MatchForm({ match, onSave }: MatchFormProps) {
       }
       attributes.start = new Date(start).toISOString()
     }
-    if (!resultLocked) {
+    // Untouched, it might overwrite what someone else has entered in the meantime.
+    if (!resultLocked && (resultA !== initialResult[0] || resultB !== initialResult[1])) {
       attributes.result_a = resultA === '' ? null : Number(resultA)
       attributes.result_b = resultB === '' ? null : Number(resultB)
     }
