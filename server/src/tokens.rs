@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::User;
 
-const ACCESS_TTL: TimeDelta = TimeDelta::hours(24);
+const ACCESS_TTL: TimeDelta = TimeDelta::days(30);
 const INVITATION_TTL: TimeDelta = TimeDelta::hours(72);
 
 /// Issues and verifies the signed tokens. Each kind has its own key, so an invitation
@@ -134,12 +134,12 @@ mod tests {
     #[test]
     fn access_tokens_expire() {
         let tokens = tokens_signed_with("secret");
-        let issued = |hours| {
-            let at = Utc::now() - TimeDelta::hours(hours);
+        let issued = |days| {
+            let at = Utc::now() - TimeDelta::days(days);
             tokens.issue_access(&user(None), at).unwrap()
         };
-        assert!(signs_in(&tokens, &issued(23), user(None)));
-        assert!(!signs_in(&tokens, &issued(25), user(None)));
+        assert!(signs_in(&tokens, &issued(29), user(None)));
+        assert!(!signs_in(&tokens, &issued(31), user(None)));
         assert!(!signs_in(&tokens_signed_with("other"), &issued(0), user(None)));
     }
 

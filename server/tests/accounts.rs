@@ -37,7 +37,7 @@ async fn a_user_who_has_not_accepted_the_invitation_cannot_sign_in() {
 async fn rejects_missing_invalid_expired_and_orphaned_tokens() {
     let app = TestApp::new();
     let amy = app.user("amy");
-    let expired = app.state.tokens.issue_access(&amy, Utc::now() - TimeDelta::hours(25)).unwrap();
+    let expired = app.state.tokens.issue_access(&amy, Utc::now() - TimeDelta::days(31)).unwrap();
     let orphaned = app.token(&amy);
     app.state.db.lock().execute("DELETE FROM users", []).unwrap();
 
