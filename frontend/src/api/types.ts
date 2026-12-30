@@ -71,6 +71,9 @@ export interface Pool extends PoolRef {
   joined: boolean
   // Whether new players can still join: until a week after the last match so far.
   open: boolean
+  // What the viewer may do here; administrators may do everything.
+  can_invite: boolean
+  can_manage_matches: boolean
   // Everyone in the top three; empty until a match has finished.
   podium: RankingEntry[]
 }
@@ -108,6 +111,9 @@ export interface User {
   active: boolean
   // Whether they have settled up; null if they don't take part in the tournament.
   fin: boolean | null
+  // Roles given to them: inviting to the pool, managing the matches of its tournament.
+  inviter: boolean
+  scorekeeper: boolean
   invited_by: string | null
 }
 
@@ -200,6 +206,8 @@ export interface VirtualPlayerProfile {
 
 export interface InvitationInfo {
   username: string
+  // What they are invited to; null for a password reset.
+  pool: PoolRef | null
 }
 
 export interface InvitationCreated {

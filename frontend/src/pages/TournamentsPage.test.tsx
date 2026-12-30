@@ -5,19 +5,19 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import TournamentsPage from './TournamentsPage'
 
-const { viewer } = vi.hoisted(() => ({ viewer: { isAdmin: false } }))
+const { viewer } = vi.hoisted(() => ({ viewer: { isAdmin: false, invitesTo: 0, manages: 0 } }))
 const pool = (id: number, tournament: string, joined: boolean, open: boolean) => ({
   id, tournament, name: null, joined, open, matches: 51, finished_matches: 51, players: 9, rewarded_positions: 3, podium: [],
 })
 const pools = [pool(3, 'Open', false, true), pool(2, 'Missed', false, false), pool(1, 'Played', true, false)]
 
-vi.mock('@/api/client', () => ({ default: { get: async () => pools } }))
+vi.mock('@/api/client', () => ({ default: { get: async () => pools.map((pool) => ({ ...pool, can_invite: viewer.isAdmin || viewer.invitesTo === pool.id, can_manage_matches: viewer.isAdmin || viewer.manages === pool.id })) } }))
 vi.mock('@/auth/AuthContext', () => ({ useAuth: () => viewer }))
 
 afterEach(cleanup)
 
-async function listed(isAdmin: boolean) {
-  viewer.isAdmin = isAdmin
+async function listed(isAdmin: boolean, invitesTo = 0, manages = 0) {
+  Object.assign(viewer, { isAdmin, invitesTo, manages })
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
@@ -35,4 +35,12 @@ it('lists the tournaments the viewer played in or can still join', async () => {
 
 it('lets administrators reach the other ones too', async () => {
   expect(await listed(true)).toEqual(['Open', 'Played', 'Missed'])
+})
+
+it('lets those who invite people reach their league even if they do not play in it', async () => {
+  expect(await listed(false, 2)).toEqual(['Open', 'Played', 'Missed'])
+})
+
+it('lets those who manage the matches reach a tournament they did not play in', async () => {
+  expect(await listed(false, 0, 2)).toEqual(['Open', 'Played', 'Missed'])
 })

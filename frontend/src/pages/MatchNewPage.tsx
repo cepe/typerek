@@ -1,18 +1,17 @@
 import { Navigate } from 'react-router-dom'
 import { useCreateMatch } from '@/api/hooks'
-import { useAuth } from '@/auth/AuthContext'
 import MatchForm from '@/components/MatchForm'
-import { usePoolScope } from '@/lib/pool'
+import { useCurrentPool, usePoolScope } from '@/lib/pool'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
 export default function MatchNewPage() {
-  const { isAdmin } = useAuth()
+  const pool = useCurrentPool()
   const { path } = usePoolScope()
   const create = useCreateMatch()
 
   useDocumentTitle('Nowy mecz')
 
-  if (!isAdmin) return <Navigate to={path('/matches')} replace />
+  if (!pool?.can_manage_matches) return <Navigate to={path('/matches')} replace />
 
   return (
     <>

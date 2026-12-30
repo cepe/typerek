@@ -132,9 +132,10 @@ services.nginx = {
 ```
 
 Sign in, add the new tournament under *Turnieje* and its matches under *Mecze*. Players
-join it by accepting an invitation, by placing their first bet in it, or when an admin
-confirms them. Until then they get no reminders, so announce the start under
-*Powiadomienia*.
+join it by accepting an invitation to it, by placing their first bet in it, or when they are
+added or confirmed under *Zaproszenia*. Until then they get no reminders, so announce the
+start under *Powiadomienia*. Invite new people only after adding the tournament, as an
+invitation is for the league chosen there.
 
 ## Push notifications
 

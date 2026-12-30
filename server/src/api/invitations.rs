@@ -9,8 +9,8 @@ use super::extract::Json;
 use super::validation::Field;
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
-use crate::domain::{InvalidPassword, NewPassword};
-use crate::services::accounts;
+use crate::domain::{InvalidPassword, NewPassword, Pool};
+use crate::services::accounts::{self, Invitee};
 
 const PASSWORD: Field = Field { key: "password", label: "Hasło" };
 const CONFIRMATION: Field = Field { key: "password_confirmation", label: "Powtórz hasło" };
@@ -24,14 +24,17 @@ pub fn routes() -> Router<AppState> {
 #[derive(Serialize)]
 pub struct InvitationInfo {
     username: String,
+    /// What they are invited to, if anything.
+    pool: Option<Pool>,
 }
 
 async fn show(
     State(app): State<AppState>,
     Path(token): Path<String>,
 ) -> ApiResult<Json<InvitationInfo>> {
-    let user = accounts::invited_user(&app.db.lock(), &app.tokens, &token)?;
-    Ok(Json(InvitationInfo { username: user.username }))
+    let Invitee { user, pool } =
+        accounts::invitee(&app.db.lock(), &app.tokens, &token, Utc::now())?;
+    Ok(Json(InvitationInfo { username: user.username, pool }))
 }
 
 #[derive(Deserialize)]
@@ -64,7 +67,7 @@ async fn accept(
     Path(token): Path<String>,
     Json(acceptance): Json<Acceptance>,
 ) -> ApiResult<Json<Session>> {
-    accounts::invited_user(&app.db.lock(), &app.tokens, &token)?;
+    accounts::invitee(&app.db.lock(), &app.tokens, &token, Utc::now())?;
     let password = acceptance.into_password()?;
     let digest = app.passwords.hash(password).await?;
     // Checks the invitation again: it may have been used while hashing.

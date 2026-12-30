@@ -28,6 +28,8 @@ pub enum Error {
     UsernameTaken,
     #[error("the pool already exists")]
     PoolExists,
+    #[error("the user has not set a password yet")]
+    NotActivated,
     #[error("the user has placed bets")]
     UserHasBets,
     #[error("the invitation is invalid or has expired")]

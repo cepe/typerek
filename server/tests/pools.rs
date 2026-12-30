@@ -89,7 +89,8 @@ async fn admins_add_and_edit_pools() {
         created.json,
         json!({
             "id": 2, "tournament": "World Cup 2030", "name": null, "rewarded_positions": 4,
-            "players": 0, "matches": 0, "finished_matches": 0, "joined": false, "open": true, "podium": [],
+            "players": 0, "matches": 0, "finished_matches": 0, "joined": false, "open": true,
+            "can_invite": true, "can_manage_matches": true, "podium": [],
         })
     );
     for taken in [next, json!({ "tournament": "" })] {

@@ -66,8 +66,8 @@ function PoolGrid({ pools, onEdit }: { pools: Pool[]; onEdit?: (pool: Pool) => v
   )
 }
 
-// The viewer's tournaments and those they can still join, newest first. Administrators
-// also get the others, to manage them.
+// The viewer's tournaments and those they can still join, newest first, then the others
+// that they help to run. Administrators run all of them.
 export default function TournamentsPage() {
   const { isAdmin } = useAuth()
   const { data, isLoading } = usePools()
@@ -78,7 +78,13 @@ export default function TournamentsPage() {
   if (isLoading) return <Loading />
   if (!data) return <ErrorBox />
   const own = poolsOfViewer(data)
-  const others = isAdmin ? data.filter((pool) => !own.includes(pool)) : []
+  // Leagues share their matches, so those who manage them need just one way in.
+  const reachable = new Set(own.map(({ tournament }) => tournament))
+  const others = data.filter(
+    (pool) =>
+      !own.includes(pool) &&
+      (pool.can_invite || (pool.can_manage_matches && !reachable.has(pool.tournament))),
+  )
   const onEdit = isAdmin ? setForm : undefined
   return (
     <>

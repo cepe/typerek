@@ -12,3 +12,16 @@ pub struct User {
     pub active: bool,
     pub settings: Settings,
 }
+
+impl User {
+    /// Whether nobody can have used this account yet. An invitation sets the password, so
+    /// for any other account it would let the one who sends it take the account over.
+    pub fn unclaimed(&self) -> bool {
+        self.password_digest.is_none() && !self.admin
+    }
+
+    /// Whether the user may send an invitation for the account of `invitee`.
+    pub fn may_send_invitation_for(&self, invitee: &User) -> bool {
+        self.admin || invitee.unclaimed()
+    }
+}

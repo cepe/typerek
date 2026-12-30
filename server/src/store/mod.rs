@@ -6,6 +6,7 @@ pub mod outbox;
 pub mod participations;
 pub mod pools;
 pub mod reminders;
+pub mod roles;
 pub mod subscriptions;
 mod timestamp;
 pub mod users;
@@ -19,7 +20,10 @@ use rusqlite::{Connection, TransactionBehavior};
 
 pub use timestamp::Timestamp;
 
-const MIGRATIONS: &[&str] = &[include_str!("../../migrations/001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../../migrations/001_init.sql"),
+    include_str!("../../migrations/002_roles.sql"),
+];
 
 /// The application's single database connection. Requests hold it for about a
 /// millisecond, so sharing one is simpler than a pool and rules out write conflicts.

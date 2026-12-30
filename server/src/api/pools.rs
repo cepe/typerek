@@ -14,7 +14,7 @@ use super::{ApiError, ApiResult};
 use crate::app::{App, AppState};
 use crate::domain::{Player, Points, Pool, Standing, User, open_to_newcomers};
 use crate::services::{self, pools::PoolDetails};
-use crate::store::{matches, pools, users};
+use crate::store::{matches, pools, roles, users};
 
 pub const TOURNAMENT: Field = Field { key: "tournament", label: "Turniej" };
 const NAME: Field = Field { key: "name", label: "Nazwa ligi" };
@@ -38,6 +38,10 @@ pub struct PoolSummary {
     joined: bool,
     /// Whether new players can still join.
     open: bool,
+    /// Whether the viewer may invite people and confirm that they have settled up.
+    can_invite: bool,
+    /// Whether the viewer may manage the matches and their results.
+    can_manage_matches: bool,
     /// Everyone in the top three; empty until a match has finished.
     podium: Vec<Standing>,
 }
@@ -55,7 +59,20 @@ impl PoolSummary {
             .filter(|standing| finished_matches > 0 && standing.position <= PODIUM)
             .cloned()
             .collect();
-        Ok(Self { pool, players, matches: matches.len(), finished_matches, joined, open, podium })
+        let can_invite = viewer.admin || roles::inviters(conn, pool.id)?.contains(&viewer.id);
+        let can_manage_matches =
+            viewer.admin || roles::scorekeepers(conn, pool.tournament_id)?.contains(&viewer.id);
+        Ok(Self {
+            pool,
+            players,
+            matches: matches.len(),
+            finished_matches,
+            joined,
+            open,
+            can_invite,
+            can_manage_matches,
+            podium,
+        })
     }
 }
 

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useMatch, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
-import { useRanking } from '@/api/hooks'
+import { usePools, useRanking } from '@/api/hooks'
 import { pointsDisplay } from '@/lib/format'
 import { poolTitle, useCurrentPool, usePoolScope } from '@/lib/pool'
 
@@ -13,6 +13,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { path } = usePoolScope()
   const onUsersPage = useMatch('/pools/:poolId/users') !== null
   const pool = useCurrentPool()
+  const { data: pools } = usePools()
+  const canInvite = isAdmin || pools?.some((other) => other.can_invite)
   const { data: ranking } = useRanking()
   const standing = ranking?.entries.find((entry) => entry.user.id === user?.id)
 
@@ -75,9 +77,9 @@ export default function Layout({ children }: { children: ReactNode }) {
                   <i className="fas fa-layer-group" aria-hidden="true" /> Turnieje
                 </NavLink>
               </li>
-              {/* Admin tools are icon-only on the desktop row (label + tooltip), so they
+              {/* The tools for running a league are icon-only on the desktop row (label + tooltip), so they
                   don't overflow the menu; the mobile dropdown still shows their labels. */}
-              {isAdmin && (
+              {canInvite && (
                 <li>
                   <NavLink to="/users" className={linkClass({ isActive: onUsersPage })} title="Zaproszenia">
                     <i className="far fa-envelope" aria-hidden="true" />

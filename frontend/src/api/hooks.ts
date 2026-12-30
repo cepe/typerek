@@ -220,17 +220,20 @@ export function useSavePool(id?: number) {
   })
 }
 
+// Invites a new person to the pool in scope.
 export function useCreateInvitation() {
   const qc = useQueryClient()
+  const pool = usePoolScope()
   return useMutation({
-    mutationFn: (username: string) => api.post<InvitationCreated>('/users', { username }),
+    mutationFn: (username: string) => api.post<InvitationCreated>(pool.api('/users'), { username }),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.users }),
   })
 }
 
 export function useResendInvitation() {
+  const pool = usePoolScope()
   return useMutation({
-    mutationFn: (id: number) => api.post<InvitationCreated>(`/users/${id}/resend-invitation`),
+    mutationFn: (id: number) => api.post<InvitationCreated>(pool.api(`/users/${id}/resend-invitation`)),
   })
 }
 
@@ -249,6 +252,28 @@ export function useSetFin() {
       api.patch<User>(pool.api(`/users/${id}/fin`), { fin }),
     // Confirming someone makes them a participant.
     onSuccess: () => invalidateParticipants(qc),
+  })
+}
+
+// Adds someone who already has an account to the pool in scope.
+export function useAddPlayer() {
+  const qc = useQueryClient()
+  const pool = usePoolScope()
+  return useMutation({
+    mutationFn: (id: number) => api.post<User>(pool.api(`/users/${id}/join`)),
+    onSuccess: () => invalidateParticipants(qc),
+  })
+}
+
+export type Roles = Pick<User, 'inviter' | 'scorekeeper'>
+
+export function useChangeRoles() {
+  const qc = useQueryClient()
+  const pool = usePoolScope()
+  return useMutation({
+    mutationFn: ({ id, roles }: { id: number; roles: Partial<Roles> }) =>
+      api.put<User>(pool.api(`/users/${id}/roles`), roles),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.users }),
   })
 }
 

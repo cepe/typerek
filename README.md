@@ -20,10 +20,19 @@ docker compose up -d        # http://localhost:8000
 ```
 
 Sign in, add a tournament under *Turnieje* and its matches under *Mecze*. Players join a
-tournament by accepting an invitation or placing their first bet in it. They see the
-tournaments they took part in and those they can still join, until a week after the last
-match. Of the leagues of one tournament they see only their own, once they have joined it.
-Administrators see everything.
+tournament by accepting an invitation to it, which names the league, or placing their first
+bet in it. They see the tournaments they took part in and those they can still join, until a
+week after the last match. Of the leagues of one tournament they see only their own, once
+they have joined it. Administrators see everything. This only tidies up the lists: a direct
+link opens any league, and betting in it means joining.
+
+Only administrators add tournaments, delete accounts and reset passwords. Under
+*Zaproszenia* they can let others help:
+
+- **Zaprasza**, for one league: invites new people, adds existing players and confirms that
+  they have settled up.
+- **Mecze i wyniki**, for a whole tournament, as its leagues share the matches: adds, edits
+  and deletes matches, and enters the results.
 
 [docs/deployment.md](docs/deployment.md) covers production: the reverse proxy, filling
 the database with past editions, push notifications, backups and updates.
@@ -63,7 +72,7 @@ The app sends [Web Push](https://developer.mozilla.org/en-US/docs/Web/API/Push_A
 notifications to opted-in users (no Firebase — the PWA's service worker talks directly to
 the browser's push service). Two kinds:
 
-- **Match result entered** — when an admin saves a final score, everyone who opted in is
+- **Match result entered** — when someone saves a final score, everyone who opted in is
   told the result and that the ranking updated. Fired straight from the result update.
 - **Unbet match reminders** — every 15 minutes the server nudges participants who haven't
   bet a match yet at 24h, 6h and 1h before kickoff (one push per window, deduplicated).

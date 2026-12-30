@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use self::patch::MatchPatch;
 use self::views::{MatchDetail, MatchView, alphabetical_standings};
-use super::extract::{Admin, CurrentUser, Id, InPool, Json};
+use super::extract::{CurrentUser, Id, InPool, Json, Scorekeeper};
 use super::{ApiError, ApiResult};
 use crate::app::{App, AppState};
 use crate::domain::{Answer, Bet, Match, Pool, User};
@@ -86,8 +86,7 @@ fn detail(
 
 async fn create(
     State(app): State<AppState>,
-    Admin(user): Admin,
-    InPool(pool): InPool,
+    Scorekeeper { user, pool }: Scorekeeper,
     Json(patch): Json<MatchPatch>,
 ) -> ApiResult<(StatusCode, Json<MatchDetail>)> {
     let game = patch.into_match()?;
@@ -98,8 +97,7 @@ async fn create(
 
 async fn update(
     State(app): State<AppState>,
-    Admin(user): Admin,
-    InPool(pool): InPool,
+    Scorekeeper { user, pool }: Scorekeeper,
     Id(id): Id,
     Json(patch): Json<MatchPatch>,
 ) -> ApiResult<Json<MatchDetail>> {
@@ -112,8 +110,7 @@ async fn update(
 
 async fn delete(
     State(app): State<AppState>,
-    _: Admin,
-    InPool(pool): InPool,
+    Scorekeeper { pool, .. }: Scorekeeper,
     Id(id): Id,
 ) -> ApiResult<StatusCode> {
     schedule::delete_match(&mut app.db.lock(), &pool, id, Utc::now())?;

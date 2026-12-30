@@ -13,12 +13,14 @@ import BetDistributionChart from '@/components/BetDistributionChart'
 import MatchTeamStats from '@/components/MatchTeamStats'
 import { BET_TYPES, betPillClass, winningBets } from '@/lib/bets'
 import { formatShort, formattedOdds, formattedScore, pointsDisplay } from '@/lib/format'
+import { useCurrentPool } from '@/lib/pool'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { useSettings } from '@/lib/settings'
 
 export default function MatchPage() {
   const { id = '' } = useParams()
-  const { isAdmin, user } = useAuth()
+  const { user } = useAuth()
+  const pool = useCurrentPool()
   const { favoriteUserIds, toggleFavorite, matchOrderByRanking } = useSettings()
   const { data: match, isLoading } = useMatch(id)
   const placeBet = usePlaceBet()
@@ -54,7 +56,7 @@ export default function MatchPage() {
       </PoolLink>
 
       <section className="card card-body">
-        {isAdmin && (
+        {pool?.can_manage_matches && (
           <div className="mb-3 flex justify-end">
             <PoolLink to={`/matches/${match.id}/edit`} className="btn btn-outline btn-sm">
               <i className="fas fa-pencil" aria-hidden="true" /> Edytuj

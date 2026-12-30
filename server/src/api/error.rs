@@ -113,6 +113,7 @@ impl From<services::Error> for ApiError {
             Error::MatchStarted => refused("Mecz już się rozpoczął."),
             Error::BetLocked => refused("Typ jest zablokowany."),
             Error::NoBet => refused("Najpierw zatypuj mecz."),
+            Error::NotActivated => refused("Gracz musi najpierw ustawić hasło."),
             Error::UserHasBets => refused("Nie można usunąć gracza, który ma typy."),
             Error::UsernameTaken => Self::invalid(users::USERNAME, "zostało już zajęte"),
             Error::PoolExists => Self::invalid(pools::TOURNAMENT, "już istnieje"),

@@ -103,8 +103,8 @@
     grid-template-areas: "user status" "pay actions";
   }
   @media (min-width: 640px) {
-    .user-head { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 7rem 9rem 10.5rem; }
-    .user-row { grid-template-columns: minmax(0, 1fr) 7rem 9rem 10.5rem; grid-template-areas: "user status pay actions"; }
+    .user-head { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 7rem 9rem 14rem; }
+    .user-row { grid-template-columns: minmax(0, 1fr) 7rem 9rem 14rem; grid-template-areas: "user status pay actions"; }
   }
   .ur-user { grid-area: user; @apply min-w-0; }
   .ur-status { grid-area: status; }

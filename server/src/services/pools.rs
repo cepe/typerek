@@ -4,7 +4,7 @@ use rusqlite::Connection;
 
 use super::{Error, Result};
 use crate::domain::{Pool, User};
-use crate::store::{participations, pools, users};
+use crate::store::{participations, pools, roles, users};
 
 /// What an administrator decides about a pool.
 pub struct PoolDetails {
@@ -50,6 +50,47 @@ pub fn update(conn: &mut Connection, id: i64, details: PoolDetails) -> Result<Po
     pools::update(&tx, &pool)?;
     tx.commit()?;
     Ok(pool)
+}
+
+/// Adds the user to the pool unless they already take part.
+pub fn add_player(conn: &mut Connection, pool: &Pool, user_id: i64) -> Result<User> {
+    let tx = conn.transaction()?;
+    let user = users::find(&tx, user_id)?.ok_or(Error::NotFound)?;
+    participations::join(&tx, pool.id, user_id)?;
+    tx.commit()?;
+    Ok(user)
+}
+
+/// Roles to give to a user (`true`) or take away (`false`).
+pub struct RoleChanges {
+    /// Inviting people to the pool.
+    pub inviter: Option<bool>,
+    /// Managing the matches of the pool's tournament.
+    pub scorekeeper: Option<bool>,
+}
+
+/// Changes what the user may do. Only those who have set a password can be given a role:
+/// otherwise it would go to whoever gets hold of their invitation.
+pub fn change_roles(
+    conn: &mut Connection,
+    pool: &Pool,
+    user_id: i64,
+    changes: &RoleChanges,
+) -> Result<User> {
+    let tx = conn.transaction()?;
+    let user = users::find(&tx, user_id)?.ok_or(Error::NotFound)?;
+    let granting = [changes.inviter, changes.scorekeeper].contains(&Some(true));
+    if granting && user.password_digest.is_none() {
+        return Err(Error::NotActivated);
+    }
+    if let Some(granted) = changes.inviter {
+        roles::set_inviter(&tx, pool.id, user_id, granted)?;
+    }
+    if let Some(granted) = changes.scorekeeper {
+        roles::set_scorekeeper(&tx, pool.tournament_id, user_id, granted)?;
+    }
+    tx.commit()?;
+    Ok(user)
 }
 
 /// Records whether the user has settled up for the pool, adding them to it if needed. They

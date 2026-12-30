@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::ApiError;
 use crate::app::AppState;
 use crate::domain::{Pool, User};
-use crate::store::{pools, users};
+use crate::store::{pools, roles, users};
 
 /// A JSON body, in either direction. Invalid requests are reported in the API's error
 /// format.
@@ -86,6 +86,49 @@ impl OptionalFromRequestParts<AppState> for InPool {
             None => pools::newest(&conn)?,
         };
         Ok(pool.map(Self))
+    }
+}
+
+/// A signed-in user who may invite people to the pool the request is about. Without any
+/// pools only administrators may.
+pub struct Inviter {
+    pub user: User,
+    pub pool: Option<Pool>,
+}
+
+impl FromRequestParts<AppState> for Inviter {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
+        let CurrentUser(user) = CurrentUser::from_request_parts(parts, app).await?;
+        let pool =
+            <InPool as OptionalFromRequestParts<AppState>>::from_request_parts(parts, app).await?;
+        let pool = pool.map(|InPool(pool)| pool);
+        let allowed = user.admin
+            || match &pool {
+                Some(pool) => roles::inviters(&app.db.lock(), pool.id)?.contains(&user.id),
+                None => false,
+            };
+        if allowed { Ok(Self { user, pool }) } else { Err(ApiError::Forbidden) }
+    }
+}
+
+/// A signed-in user who may manage the matches of the pool the request is about.
+pub struct Scorekeeper {
+    pub user: User,
+    pub pool: Pool,
+}
+
+impl FromRequestParts<AppState> for Scorekeeper {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
+        let CurrentUser(user) = CurrentUser::from_request_parts(parts, app).await?;
+        let InPool(pool) =
+            <InPool as FromRequestParts<AppState>>::from_request_parts(parts, app).await?;
+        let allowed = user.admin
+            || roles::scorekeepers(&app.db.lock(), pool.tournament_id)?.contains(&user.id);
+        if allowed { Ok(Self { user, pool }) } else { Err(ApiError::Forbidden) }
     }
 }
 

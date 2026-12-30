@@ -10,7 +10,7 @@ import BetGrid from '@/components/BetGrid'
 import LockToggle from '@/components/LockToggle'
 import { ErrorBox, Loading } from '@/components/Status'
 import type { BetType, Match } from '@/api/types'
-import { useAuth } from '@/auth/AuthContext'
+import { useCurrentPool } from '@/lib/pool'
 import { useSettings } from '@/lib/settings'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { useSwipeTabs } from '@/lib/useSwipeTabs'
@@ -100,7 +100,7 @@ function MatchSection({ matches }: { matches: Match[] }) {
 // Tabs: Aktualne / Zakończone.
 export default function MatchesPage() {
   const { data, isLoading } = useMatches()
-  const { isAdmin } = useAuth()
+  const pool = useCurrentPool()
   // The active tab lives in the URL (?status=finished) so a refresh or a shared
   // link keeps you on the same tab.
   const [searchParams, setSearchParams] = useSearchParams()
@@ -125,7 +125,7 @@ export default function MatchesPage() {
         <h1 className="flex items-center gap-2">
           <i className="fas fa-futbol text-brand" aria-hidden="true" /> Mecze
         </h1>
-        {isAdmin && (
+        {pool?.can_manage_matches && (
           <PoolLink to="/matches/new" className="btn btn-outline btn-sm">
             <i className="fas fa-plus" aria-hidden="true" /> Dodaj mecz
           </PoolLink>

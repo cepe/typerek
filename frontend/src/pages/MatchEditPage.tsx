@@ -2,11 +2,10 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { apiErrorMessage } from '@/api/client'
 import { useDeleteMatch, useMatch, useUpdateMatch } from '@/api/hooks'
 import type { MatchDetail } from '@/api/types'
-import { useAuth } from '@/auth/AuthContext'
 import Alert from '@/components/Alert'
 import MatchForm from '@/components/MatchForm'
 import { ErrorBox, Loading } from '@/components/Status'
-import { usePoolScope } from '@/lib/pool'
+import { useCurrentPool, usePoolScope } from '@/lib/pool'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
 // Deletes the match together with the bets on it. Once it has started, the server only
@@ -35,14 +34,14 @@ function DeleteMatch({ match }: { match: MatchDetail }) {
 
 export default function MatchEditPage() {
   const { id = '' } = useParams()
-  const { isAdmin } = useAuth()
+  const pool = useCurrentPool()
   const { path } = usePoolScope()
   const { data: match, isLoading } = useMatch(id)
   const update = useUpdateMatch(Number(id))
 
   useDocumentTitle('Edycja meczu')
 
-  if (!isAdmin) return <Navigate to={path(`/matches/${id}`)} replace />
+  if (!pool?.can_manage_matches) return <Navigate to={path(`/matches/${id}`)} replace />
   if (isLoading) return <Loading />
   if (!match) return <ErrorBox />
 
