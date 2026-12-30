@@ -1,5 +1,7 @@
 import { Link, useParams } from 'react-router-dom'
 import { useCareer } from '@/api/hooks'
+import { useAuth } from '@/auth/AuthContext'
+import MergeAccounts from '@/components/MergeAccounts'
 import RankBadge from '@/components/RankBadge'
 import { ErrorBox, Loading } from '@/components/Status'
 import { pointsDisplay } from '@/lib/format'
@@ -9,6 +11,7 @@ import { useDocumentTitle } from '@/lib/useDocumentTitle'
 // A player's results in every edition they took part in, latest first.
 export default function PlayerPage() {
   const { id = '' } = useParams()
+  const { isAdmin } = useAuth()
   const { data, isLoading } = useCareer(id)
   const username = data?.user.username
   useDocumentTitle(username ? `Historia: ${username}` : undefined)
@@ -49,6 +52,7 @@ export default function PlayerPage() {
           </li>
         ))}
       </ol>
+      {isAdmin && <MergeAccounts key={data.user.id} user={data.user} />}
     </>
   )
 }

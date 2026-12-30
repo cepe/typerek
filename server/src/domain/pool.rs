@@ -21,6 +21,15 @@ pub struct Pool {
     pub rewarded_positions: u32,
 }
 
+impl Pool {
+    pub fn title(&self) -> String {
+        match &self.name {
+            Some(name) => format!("{} · {name}", self.tournament),
+            None => self.tournament.clone(),
+        }
+    }
+}
+
 /// A user's place in a pool.
 #[derive(Clone, Debug)]
 pub struct Participation {

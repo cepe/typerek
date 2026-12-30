@@ -4,6 +4,7 @@
 pub mod accounts;
 pub mod betting;
 pub mod membership;
+pub mod merging;
 pub mod notifications;
 pub mod pools;
 pub mod rankings;
@@ -11,6 +12,8 @@ pub mod reminders;
 pub mod schedule;
 
 use thiserror::Error;
+
+use crate::domain::Pool;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -39,6 +42,16 @@ pub enum Error {
     NotActivated,
     #[error("the user has placed bets")]
     UserHasBets,
+    #[error("an account cannot be merged with itself")]
+    SameAccount,
+    #[error("both accounts belong to administrators")]
+    BothAdmins,
+    #[error("both accounts placed bets in the same pool")]
+    PlayedTogether(Pool),
+    #[error("the accounts have changed since the merge was planned")]
+    PlanOutdated,
+    #[error("the username {0} has been taken since the merge")]
+    NameTakenSince(String),
     #[error("the invitation is invalid or has expired")]
     InvalidInvitation,
     #[error(transparent)]

@@ -59,6 +59,15 @@ pub fn invite(conn: &Connection, username: &str, invited_by: Option<i64>) -> Res
     .query_row(params![username, invited_by, Timestamp::now()], from_row)
 }
 
+/// Brings back a deleted user under their old id, without a password.
+pub fn restore(conn: &Connection, id: i64, username: &str) -> Result<User> {
+    conn.prepare_cached(
+        "INSERT INTO users (id, username, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)
+         RETURNING *",
+    )?
+    .query_row(params![id, username, Timestamp::now()], from_row)
+}
+
 /// Sets the password and marks the invitation as accepted.
 pub fn activate(conn: &Connection, id: i64, password_digest: &str) -> Result<User> {
     conn.prepare_cached(
@@ -72,6 +81,29 @@ pub fn activate(conn: &Connection, id: i64, password_digest: &str) -> Result<Use
 pub fn make_admin(conn: &Connection, id: i64) -> Result<()> {
     conn.prepare_cached("UPDATE users SET admin = 1, updated_at = ?2 WHERE id = ?1")?
         .execute(params![id, Timestamp::now()])?;
+    Ok(())
+}
+
+pub fn rename(conn: &Connection, id: i64, username: &str) -> Result<()> {
+    conn.prepare_cached("UPDATE users SET username = ?2, updated_at = ?3 WHERE id = ?1")?
+        .execute(params![id, username, Timestamp::now()])?;
+    Ok(())
+}
+
+/// Makes everyone who has marked the user `old` as a favorite have `new` instead.
+pub fn replace_favorite(conn: &Connection, old: i64, new: i64) -> Result<()> {
+    for user in all(conn)? {
+        if user.settings.favorite_user_ids.contains(&old) {
+            update_settings(conn, user.id, |settings| {
+                let ids = &mut settings.favorite_user_ids;
+                let known = user.id == new || ids.contains(&new);
+                ids.retain(|&id| id != old);
+                if !known {
+                    ids.push(new);
+                }
+            })?;
+        }
+    }
     Ok(())
 }
 

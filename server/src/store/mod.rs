@@ -2,6 +2,7 @@
 
 pub mod answers;
 pub mod matches;
+pub mod merges;
 pub mod outbox;
 pub mod participations;
 pub mod pool_invitations;
@@ -21,10 +22,12 @@ use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 pub use timestamp::Timestamp;
 
+/// Real databases have been through these, so change the schema only by adding another one.
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/001_init.sql"),
     include_str!("../../migrations/002_roles.sql"),
     include_str!("../../migrations/003_pool_invitations.sql"),
+    include_str!("../../migrations/004_account_merges.sql"),
 ];
 
 /// The application's single database connection. Requests hold it for about a

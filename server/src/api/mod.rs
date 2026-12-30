@@ -11,6 +11,7 @@ mod auth;
 mod invitations;
 mod matches;
 mod me;
+mod merges;
 mod pools;
 mod push;
 mod ranking;
@@ -60,6 +61,7 @@ fn api() -> Router<AppState> {
         .merge(invitations::routes())
         .merge(matches::routes())
         .merge(me::routes())
+        .merge(merges::routes())
         .merge(pools::routes())
         .merge(push::routes())
         .merge(ranking::routes())

@@ -38,6 +38,10 @@ let others help:
 - **Mecze i wyniki**, for a whole tournament, as its leagues share the matches: adds, edits
   and deletes matches, and enters the results.
 
+When someone turns out to have played under another username, an administrator can merge the
+two accounts on the player's page (*Wszystkie edycje*). Past rankings keep the names they were
+played under. The latest merge into an account can be undone there too.
+
 [docs/deployment.md](docs/deployment.md) covers production: the reverse proxy, filling
 the database with past editions, push notifications, backups and updates.
 

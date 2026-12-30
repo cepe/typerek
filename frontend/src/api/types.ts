@@ -97,6 +97,33 @@ export interface Career {
   seasons: CareerSeason[]
 }
 
+// One of two accounts to merge.
+export interface MergeSide {
+  id: number
+  username: string
+  admin: boolean
+  // Whether it has a password.
+  active: boolean
+  // Newest first.
+  seasons: { pool: PoolRef; username: string; has_bets: boolean }[]
+}
+
+// What merging two accounts would do.
+export interface MergePlan {
+  kept: MergeSide
+  removed: MergeSide
+  username: string
+  // Whether the other account could be kept instead.
+  can_swap: boolean
+}
+
+// A merge that can be undone, with the usernames from before it.
+export interface AccountMerge {
+  id: number
+  kept_username: string
+  removed_username: string
+}
+
 export interface CurrentUser {
   id: number
   username: string

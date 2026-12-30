@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import api, { ApiClientError } from './client'
 import { useCurrentPool, usePoolScope } from '@/lib/pool'
 import type {
+  AccountMerge,
   Answer,
   BetType,
   Career,
@@ -12,6 +13,7 @@ import type {
   Match,
   MatchDetail,
   MatchList,
+  MergePlan,
   Pool,
   Ranking,
   RankingHistory,
@@ -319,5 +321,47 @@ export function useDeleteUser() {
   return useMutation({
     mutationFn: (id: number) => api.delete(`/users/${id}`),
     onSuccess: () => void invalidateParticipants(qc),
+  })
+}
+
+// ── Merging accounts, for admins ──────────────────────────────────────────────
+export function useMergePlan(id: number, other: number | null) {
+  return useQuery({
+    queryKey: ['merges', 'plan', id, other],
+    queryFn: () => api.get<MergePlan>(`/users/${id}/merge-plan?with=${other}`),
+    enabled: other !== null,
+    retry: false,
+    // It is about to be confirmed.
+    staleTime: 0,
+  })
+}
+
+export function useLatestMerge(id: number) {
+  return useQuery({
+    queryKey: ['merges', 'latest', id],
+    queryFn: () => api.get<AccountMerge | null>(`/users/${id}/merges/latest`),
+  })
+}
+
+type Account = { id: number; username: string }
+
+// Usernames show up everywhere, so nothing that was read before stays valid.
+export function useMergeAccounts() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ kept, removed }: { kept: number; removed: number }) =>
+      api.post<Account>(`/users/${kept}/merges`, { removed }),
+    onSuccess: () => void qc.invalidateQueries(),
+    // The accounts may have changed since the plan was made.
+    onError: () => void qc.invalidateQueries({ queryKey: ['merges', 'plan'] }),
+  })
+}
+
+// Resolves to the account that was restored.
+export function useUndoMerge(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (merge: number) => api.delete<Account>(`/users/${id}/merges/${merge}`),
+    onSuccess: () => void qc.invalidateQueries(),
   })
 }

@@ -121,6 +121,16 @@ impl From<services::Error> for ApiError {
             Error::NotInvited => refused("Do tej ligi wchodzi się tylko z zaproszenia."),
             Error::PoolOver => refused("Ten turniej już się skończył."),
             Error::UserHasBets => refused("Nie można usunąć gracza, który ma typy."),
+            Error::SameAccount => refused("Wybierz dwa różne konta."),
+            Error::BothAdmins => refused("Nie można połączyć dwóch kont administratorów."),
+            Error::PlayedTogether(pool) => Self::Unprocessable(format!(
+                "Oba konta typowały w tej samej lidze ({}), więc to dwie różne osoby.",
+                pool.title()
+            )),
+            Error::PlanOutdated => refused("Konta zmieniły się w międzyczasie. Spróbuj ponownie."),
+            Error::NameTakenSince(username) => Self::Unprocessable(format!(
+                "Login {username} należy już do kogoś innego, więc nie można cofnąć połączenia."
+            )),
             Error::UsernameTaken => Self::invalid(users::USERNAME, "zostało już zajęte"),
             Error::PoolExists => Self::invalid(pools::TOURNAMENT, "już istnieje"),
             Error::Database(error) => error.into(),
