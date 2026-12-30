@@ -7,9 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::extract::{Admin, CurrentUser, Id, Json};
 use super::validation::{Field, ValidationErrors};
-use super::views::current_standings;
 use super::{ApiError, ApiResult};
-use crate::app::AppState;
+use crate::app::{App, AppState};
 use crate::domain::{Player, Points, Pool, Standing, User};
 use crate::store::{matches, pools, users};
 
@@ -31,13 +30,17 @@ pub struct PoolSummary {
 }
 
 impl PoolSummary {
-    fn load(conn: &Connection, pool: Pool, viewer: &User) -> rusqlite::Result<Self> {
+    fn load(app: &App, conn: &Connection, pool: Pool, viewer: &User) -> rusqlite::Result<Self> {
         let matches = matches::of_tournament(conn, pool.tournament_id)?;
         let finished_matches = matches.iter().filter(|game| game.finished()).count();
-        let mut podium = current_standings(conn, &pool)?;
-        let players = podium.len();
-        let joined = podium.iter().any(|standing| standing.user.id == viewer.id);
-        podium.retain(|standing| finished_matches > 0 && standing.position <= PODIUM);
+        let standings = app.standings(conn, &pool)?;
+        let players = standings.len();
+        let joined = standings.iter().any(|standing| standing.user.id == viewer.id);
+        let podium = standings
+            .iter()
+            .filter(|standing| finished_matches > 0 && standing.position <= PODIUM)
+            .cloned()
+            .collect();
         Ok(Self { pool, players, matches: matches.len(), finished_matches, joined, podium })
     }
 }
@@ -50,7 +53,7 @@ pub async fn index(
     let conn = app.db.lock();
     let summaries = pools::all(&conn)?
         .into_iter()
-        .map(|pool| PoolSummary::load(&conn, pool, &viewer))
+        .map(|pool| PoolSummary::load(&app, &conn, pool, &viewer))
         .collect::<rusqlite::Result<_>>()?;
     Ok(Json(summaries))
 }
@@ -95,7 +98,7 @@ pub async fn create(
     let tx = conn.transaction()?;
     let form = form.validate(|form| pools::exists(&tx, &form.tournament, form.name.as_deref()))?;
     let pool = pools::create(&tx, &form.tournament, form.name.as_deref(), form.rewarded_positions)?;
-    let summary = PoolSummary::load(&tx, pool, &viewer)?;
+    let summary = PoolSummary::load(&app, &tx, pool, &viewer)?;
     tx.commit()?;
     Ok((StatusCode::CREATED, Json(summary)))
 }
@@ -126,7 +129,7 @@ pub async fn update(
         ..pool
     };
     pools::update(&tx, &pool)?;
-    let summary = PoolSummary::load(&tx, pool, &viewer)?;
+    let summary = PoolSummary::load(&app, &tx, pool, &viewer)?;
     tx.commit()?;
     Ok(Json(summary))
 }
@@ -162,12 +165,12 @@ pub async fn career(
         if matches::finished(&conn, pool.tournament_id)?.is_empty() {
             continue;
         }
-        let standings = current_standings(&conn, &pool)?;
+        let standings = app.standings(&conn, &pool)?;
         let players = standings.len();
-        if let Some(standing) = standings.into_iter().find(|s| s.user.id == id) {
+        if let Some(standing) = standings.iter().find(|s| s.user.id == id) {
             seasons.push(Season {
                 pool,
-                username: standing.user.username,
+                username: standing.user.username.clone(),
                 position: standing.position,
                 players,
                 points: standing.points,

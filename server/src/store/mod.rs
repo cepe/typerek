@@ -11,7 +11,8 @@ mod timestamp;
 pub mod users;
 
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result, ensure};
 use rusqlite::Connection;
@@ -23,7 +24,22 @@ const MIGRATIONS: &[&str] = &[include_str!("../../migrations/001_init.sql")];
 /// The application's single database connection. Requests take a few milliseconds,
 /// the summaries of all pools some tens, so sharing one connection is simpler than a pool and rules
 /// out write conflicts.
-pub struct Db(Mutex<Connection>);
+pub struct Db {
+    conn: Mutex<Connection>,
+    /// Counts the changes made through this connection to the tables that rankings are
+    /// computed from. Bets are not among them: they only count once their match has a
+    /// result, and by then they are closed.
+    changes: Arc<AtomicU64>,
+}
+
+/// Identifies a state of the matches and the participants. As long as it stays the same,
+/// so do the rankings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Revision {
+    own: u64,
+    /// Changes whenever another process, such as the `sqlite3` shell, writes anything.
+    others: i64,
+}
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
@@ -56,13 +72,26 @@ impl Db {
         conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
         migrate(&mut conn, MIGRATIONS)?;
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-        Ok(Self(Mutex::new(conn)))
+        let changes = Arc::new(AtomicU64::new(0));
+        let counter = Arc::clone(&changes);
+        conn.update_hook(Some(move |_, _: &str, table: &str, _| {
+            if matches!(table, "matches" | "participations") {
+                counter.fetch_add(1, Ordering::Relaxed);
+            }
+        }))?;
+        Ok(Self { conn: Mutex::new(conn), changes })
     }
 
     /// A panic while holding the lock rolls back its transaction, so the connection
     /// stays usable and lock poisoning can be ignored.
     pub fn lock(&self) -> MutexGuard<'_, Connection> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes the locked connection, so that the revision fits what is read through it.
+    pub fn revision(&self, conn: &Connection) -> rusqlite::Result<Revision> {
+        let others = conn.query_row("PRAGMA data_version", [], |row| row.get(0))?;
+        Ok(Revision { own: self.changes.load(Ordering::Relaxed), others })
     }
 }
 
@@ -107,5 +136,17 @@ mod tests {
         assert_eq!(count(&conn), 1);
         assert!(migrate(&mut conn, &[first, rebuild, break_reference]).is_err());
         assert!(conn.prepare("SELECT 1 FROM a").unwrap().exists([]).unwrap());
+    }
+
+    #[test]
+    fn the_revision_notices_other_processes() {
+        let path = std::env::temp_dir().join(format!("typerek-{}.sqlite3", std::process::id()));
+        let (db, other) = (Db::open(&path).unwrap(), Db::open(&path).unwrap());
+        let revision = || db.revision(&db.lock()).unwrap();
+        let before = revision();
+        assert!(before == revision());
+        other.lock().execute("INSERT INTO tournaments (name) VALUES ('x')", []).unwrap();
+        assert!(before != revision());
+        std::fs::remove_file(path).unwrap();
     }
 }

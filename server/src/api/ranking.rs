@@ -1,4 +1,5 @@
 use std::cmp::Reverse;
+use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use chrono::{DateTime, Utc};
@@ -8,12 +9,12 @@ use super::extract::{CurrentUser, InPool, Json};
 use super::views::ProfileMatch;
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
-use crate::domain::{self, Match, Points, Progress, Standing, Strategy};
-use crate::store::{answers, matches, participations};
+use crate::domain::{Match, Points, Progress, Standing, Strategy};
+use crate::store::matches;
 
 #[derive(Serialize)]
 pub struct Ranking {
-    entries: Vec<Standing>,
+    entries: Arc<Vec<Standing>>,
     /// How many top places are "in the money".
     rewarded_positions: u32,
     /// What a flawless tipster would have scored on the finished matches.
@@ -48,13 +49,11 @@ pub async fn show(
 ) -> ApiResult<Json<Ranking>> {
     let conn = app.db.lock();
     let finished = matches::finished(&conn, pool.tournament_id)?;
-    let players = participations::players(&conn, pool.id)?;
-    let answers = answers::of_pool(&conn, pool.id)?;
     let mut virtual_players =
         Vec::from(Strategy::ALL.map(|strategy| VirtualPlayer::new(strategy, &finished)));
     virtual_players.sort_by_key(|player| (Reverse(player.points), player.username));
     Ok(Json(Ranking {
-        entries: domain::standings(&players, &finished, &answers),
+        entries: app.standings(&conn, &pool)?,
         rewarded_positions: pool.rewarded_positions,
         perfect_score: finished.iter().map(Match::max_payout).sum(),
         virtual_players,
@@ -66,7 +65,7 @@ pub async fn show(
 #[derive(Serialize)]
 pub struct History {
     matches: Vec<FinishedMatch>,
-    series: Vec<Progress>,
+    series: Arc<Vec<Progress>>,
 }
 
 #[derive(Serialize)]
@@ -99,9 +98,7 @@ pub async fn history(
 ) -> ApiResult<Json<History>> {
     let conn = app.db.lock();
     let finished = matches::finished(&conn, pool.tournament_id)?;
-    let players = participations::players(&conn, pool.id)?;
-    let answers = answers::of_pool(&conn, pool.id)?;
-    let series = domain::history(&players, &finished, &answers);
+    let series = app.history(&conn, &pool)?;
     Ok(Json(History { matches: finished.into_iter().map(Into::into).collect(), series }))
 }
 

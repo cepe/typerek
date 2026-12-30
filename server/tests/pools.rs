@@ -153,3 +153,40 @@ async fn lists_a_players_career() {
     assert_eq!(pools[1]["podium"][0]["user"]["username"], "bob");
     assert_eq!((&pools[0]["matches"], &pools[0]["finished_matches"]), (&json!(2), &json!(1)));
 }
+
+#[tokio::test]
+async fn rankings_follow_every_change_they_depend_on() {
+    let app = TestApp::new();
+    let (admin, amy) = (app.admin(), app.user("amy"));
+    let game = app.game(&Game::started());
+    app.answer(game, &amy, "win_a");
+    let top = async || {
+        let ranking = app.get("/api/v1/ranking", &amy).await.json;
+        let history = app.get("/api/v1/ranking/history", &amy).await.json;
+        let top = &ranking["entries"][0];
+        let name = top["user"]["username"].as_str().unwrap().to_owned();
+        let players = ranking["entries"].as_array().unwrap().len();
+        assert_eq!(history["series"].as_array().unwrap().len(), players);
+        (name, top["points"].as_f64().unwrap(), players)
+    };
+    assert_eq!(top().await, ("admin".into(), 0.0, 2));
+
+    // Results and odds, corrected and withdrawn.
+    let path = format!("/api/v1/matches/{game}");
+    for (change, expected) in [
+        (json!({ "result_a": 1, "result_b": 0 }), ("amy", 1.5)),
+        (json!({ "win_a": 1.8 }), ("amy", 1.8)),
+        (json!({ "result_a": 0 }), ("admin", 0.0)),
+        (json!({ "result_a": 2 }), ("amy", 1.8)),
+        (json!({ "result_a": null }), ("admin", 0.0)),
+    ] {
+        app.send(Method::PUT, &path, &admin, change).await;
+        assert_eq!(top().await, (expected.0.into(), expected.1, 2));
+    }
+
+    // Participants who join, and who are deleted along with their account.
+    let bob = app.user("bob");
+    assert_eq!(top().await.2, 3);
+    app.send(Method::DELETE, format!("/api/v1/users/{}", bob.id), &admin, json!(null)).await;
+    assert_eq!(top().await.2, 2);
+}

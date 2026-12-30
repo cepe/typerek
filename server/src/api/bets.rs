@@ -18,7 +18,7 @@ pub async fn index(
 ) -> ApiResult<Json<Vec<MatchDetail>>> {
     let conn = app.db.lock();
     let now = Utc::now();
-    let standings = alphabetical_standings(&conn, &pool)?;
+    let standings = alphabetical_standings(&app, &conn, &pool)?;
     let mut by_match: HashMap<i64, Vec<Answer>> = HashMap::new();
     for answer in answers::of_pool(&conn, pool.id)? {
         by_match.entry(answer.match_id).or_default().push(answer);

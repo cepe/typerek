@@ -10,7 +10,7 @@ use super::extract::{Admin, CurrentUser, Id, InPool, Json};
 use super::validation::{Field, ValidationErrors};
 use super::views::{MatchDetail, MatchView, alphabetical_standings};
 use super::{ApiError, ApiResult};
-use crate::app::AppState;
+use crate::app::{App, AppState};
 use crate::betting::{place_bet, set_lock};
 use crate::domain::{Answer, Bet, Match, Odds, Pool, User};
 use crate::push;
@@ -52,17 +52,18 @@ pub async fn show(
 ) -> ApiResult<Json<MatchDetail>> {
     let conn = app.db.lock();
     let game = matches::find(&conn, pool.tournament_id, id)?.ok_or(ApiError::NotFound)?;
-    Ok(Json(detail(&conn, &pool, game, &user)?))
+    Ok(Json(detail(&app, &conn, &pool, game, &user)?))
 }
 
 fn detail(
+    app: &App,
     conn: &Connection,
     pool: &Pool,
     game: Match,
     viewer: &User,
 ) -> rusqlite::Result<MatchDetail> {
     let answers = answers::of_match(conn, pool.id, game.id)?;
-    let standings = alphabetical_standings(conn, pool)?;
+    let standings = alphabetical_standings(app, conn, pool)?;
     Ok(MatchDetail::new(game, viewer, &answers, &standings, Utc::now()))
 }
 
@@ -182,7 +183,7 @@ pub async fn create(
     let mut game = fields.into_match()?;
     let conn = app.db.lock();
     game.id = matches::create(&conn, pool.tournament_id, &game)?;
-    Ok((StatusCode::CREATED, Json(detail(&conn, &pool, game, &user)?)))
+    Ok((StatusCode::CREATED, Json(detail(&app, &conn, &pool, game, &user)?)))
 }
 
 pub async fn update(
@@ -213,7 +214,7 @@ pub async fn update(
         app.push_signal.wake();
     }
     tx.commit()?;
-    Ok(Json(detail(&conn, &pool, game, &user)?))
+    Ok(Json(detail(&app, &conn, &pool, game, &user)?))
 }
 
 /// Deletes a match, together with the bets on it as long as it has not started.

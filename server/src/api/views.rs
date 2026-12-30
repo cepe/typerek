@@ -7,10 +7,8 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use crate::app::App;
-use crate::domain::{
-    Answer, Bet, Match, Odds, Player, Points, Pool, Settings, Standing, User, standings,
-};
-use crate::store::{answers, matches, participations, users};
+use crate::domain::{Answer, Bet, Match, Odds, Player, Points, Pool, Settings, Standing, User};
+use crate::store::{participations, users};
 
 #[derive(Serialize)]
 pub struct MatchView {
@@ -183,18 +181,13 @@ impl Session {
     }
 }
 
-/// The pool's ranking as of now, best first.
-pub fn current_standings(conn: &Connection, pool: &Pool) -> rusqlite::Result<Vec<Standing>> {
-    Ok(standings(
-        &participations::players(conn, pool.id)?,
-        &matches::finished(conn, pool.tournament_id)?,
-        &answers::of_pool(conn, pool.id)?,
-    ))
-}
-
 /// The pool's ranking as of now, listed alphabetically.
-pub fn alphabetical_standings(conn: &Connection, pool: &Pool) -> rusqlite::Result<Vec<Standing>> {
-    let mut standings = current_standings(conn, pool)?;
+pub fn alphabetical_standings(
+    app: &App,
+    conn: &Connection,
+    pool: &Pool,
+) -> rusqlite::Result<Vec<Standing>> {
+    let mut standings = app.standings(conn, pool)?.to_vec();
     standings.sort_by_cached_key(|s| crate::domain::collation_key(&s.user.username));
     Ok(standings)
 }

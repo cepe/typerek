@@ -13,7 +13,7 @@ pub struct Player {
 }
 
 /// One row of the ranking.
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Standing {
     /// Shared by equal totals: 1, 1, 3.
     pub position: usize,

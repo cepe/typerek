@@ -3,6 +3,7 @@
 pub mod api;
 pub mod app;
 pub mod betting;
+mod cache;
 pub mod config;
 pub mod domain;
 pub mod import;
