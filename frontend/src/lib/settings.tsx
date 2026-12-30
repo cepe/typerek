@@ -86,7 +86,6 @@ interface SettingsState extends Settings {
   // so callers can reconcile any optimistic UI they showed in the meantime.
   setDrzewkoMode: (value: boolean) => Promise<void>
   setBetLock: (value: boolean) => Promise<void>
-  setPushEnabled: (value: boolean) => Promise<void>
   setPushResults: (value: boolean) => Promise<void>
   setPushReminders: (value: boolean) => Promise<void>
   setTheme: (value: ThemePreference) => Promise<void>
@@ -143,7 +142,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     ...settings,
     setDrzewkoMode: (drzewkoMode) => persist({ drzewkoMode }, { drzewko_mode: drzewkoMode }),
     setBetLock: (betLock) => persist({ betLock }, { bet_lock: betLock }),
-    setPushEnabled: (pushEnabled) => persist({ pushEnabled }, { push_enabled: pushEnabled }),
     setPushResults: (pushResults) => persist({ pushResults }, { push_results: pushResults }),
     setPushReminders: (pushReminders) => persist({ pushReminders }, { push_reminders: pushReminders }),
     setTheme: (theme) => persist({ theme }, { theme }),

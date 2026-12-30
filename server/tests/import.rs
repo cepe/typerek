@@ -89,6 +89,8 @@ fn refuses_inconsistent_history() {
     assert!(column.contains("no column result_a"), "{column}");
     let odds = import_with("new.sql", |text| text.replace("win_a", "odds_a"));
     assert!(odds.contains("no column win_a"), "{odds}");
+    let half = import_with("old.sql", |text| text.replace("\t5\t1\n", "\t5\t\\N\n"));
+    assert!(half.contains("only one team has a result"), "{half}");
     let flag = import_with("new.sql", |text| text.replace("\tt\t", "\tyes\t"));
     assert!(flag.contains("\"yes\""), "{flag}");
     let binary = import_with("old.sql", |text| format!("PGDMP{text}"));

@@ -90,9 +90,9 @@ async fn create(
     InPool(pool): InPool,
     Json(patch): Json<MatchPatch>,
 ) -> ApiResult<(StatusCode, Json<MatchDetail>)> {
-    let mut game = patch.into_match()?;
+    let game = patch.into_match()?;
     let conn = app.db.lock();
-    game.id = matches::create(&conn, pool.tournament_id, &game)?;
+    let game = schedule::create_match(&conn, &pool, game)?;
     Ok((StatusCode::CREATED, Json(detail(&app, &conn, &pool, game, &user)?)))
 }
 
@@ -103,9 +103,9 @@ async fn update(
     Id(id): Id,
     Json(patch): Json<MatchPatch>,
 ) -> ApiResult<Json<MatchDetail>> {
-    patch.validate()?;
+    let changes = patch.into_changes()?;
     let mut conn = app.db.lock();
-    let game = schedule::edit_match(&mut conn, &pool, id, Utc::now(), |game| patch.apply_to(game))?;
+    let game = schedule::edit_match(&mut conn, &pool, id, Utc::now(), changes)?;
     app.outbox_changed.notify_one();
     Ok(Json(detail(&app, &conn, &pool, game, &user)?))
 }

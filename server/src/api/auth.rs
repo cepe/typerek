@@ -42,7 +42,7 @@ async fn login(
     State(app): State<AppState>,
     Json(credentials): Json<Credentials>,
 ) -> ApiResult<Json<Session>> {
-    let user = users::find_by_username(&app.db.lock(), &credentials.username)?;
+    let user = users::find_by_username(&app.db.lock(), credentials.username.trim())?;
     let digest = user.as_ref().and_then(|user| user.password_digest.clone());
     let verified = app.passwords.verify(credentials.password, digest).await?;
     let user = user.filter(|_| verified).ok_or(ApiError::InvalidCredentials)?;

@@ -126,7 +126,7 @@ async fn admins_edit_matches() {
     assert_eq!(edited.json["start"], start);
     // Omitted fields keep their values, null clears them.
     assert_eq!(edited.json["result_a"], 1);
-    let cleared = put(&admin, json!({ "result_a": null, "win_a": null })).await;
+    let cleared = put(&admin, json!({ "result_a": null, "result_b": null, "win_a": null })).await;
     assert_eq!(cleared.json["finished"], false);
     assert_eq!(cleared.json["odds"]["win_a"], Value::Null);
 
@@ -134,13 +134,28 @@ async fn admins_edit_matches() {
     let reopened = put(&admin, json!({ "start": "2099-06-11T19:00:00Z" })).await;
     assert_eq!(reopened.status, StatusCode::UNPROCESSABLE_ENTITY);
 
-    let invalid = put(&admin, json!({ "team_a": "", "tie": -1, "result_a": 1.5 })).await;
+    let invalid =
+        put(&admin, json!({ "team_a": "", "tie": -1, "result_a": 1.5, "result_b": 0 })).await;
     assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         invalid.json["error"]["message"],
         "Drużyna 1 nie może być puste, Kurs X musi być większe lub równe 0 \
          oraz Wynik drużyny 1 musi być liczbą całkowitą"
     );
+    for (result, message) in [
+        (json!({ "result_a": 1 }), "Wynik drużyny 2 nie może być puste"),
+        (json!({ "result_a": -1, "result_b": 0 }), "Wynik drużyny 1 musi być większe lub równe 0"),
+        (
+            json!({ "result_a": 0, "result_b": 1e10 }),
+            "Wynik drużyny 2 musi być mniejsze lub równe 99",
+        ),
+        (
+            json!({ "result_b": null }),
+            "Wynik drużyny 1 nie może być puste i Wynik drużyny 2 nie może być puste",
+        ),
+    ] {
+        assert_eq!(put(&admin, result).await.json["error"]["message"], message);
+    }
     assert_eq!(app.get(&path, &amy).await.json["team_a"], "Czechy");
 }
 

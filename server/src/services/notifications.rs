@@ -1,5 +1,5 @@
-//! Devices and the notifications queued for them. Notifications are saved in the same transaction as the change that
-//! caused them, so none is lost or sent in vain.
+//! Devices and the notifications queued for them. Notifications are saved in the same
+//! transaction as the change that caused them, so none is lost or sent in vain.
 
 use std::collections::HashSet;
 
@@ -7,7 +7,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{Connection, Result};
 use serde::Serialize;
 
-use crate::domain::{Match, Pool, Settings};
+use crate::domain::{Match, Pool, Score, Settings};
 use crate::store::subscriptions::{self, NewSubscription};
 use crate::store::{outbox, participations, pools, users};
 
@@ -64,7 +64,7 @@ pub fn broadcast(conn: &mut Connection, title: &str, body: &str) -> Result<()> {
 /// Queues the news that a match result was entered. Every participant who opted in gets
 /// it once, bettor or not, since the ranking concerns them all.
 pub fn announce_result(conn: &Connection, tournament_id: i64, game: &Match) -> Result<()> {
-    let Some((a, b)) = game.score() else { return Ok(()) };
+    let Some(Score { a, b }) = game.score else { return Ok(()) };
     let mut willing = subscribers(conn, Settings::wants_results)?;
     for pool in pools::of_tournament(conn, tournament_id)? {
         let participants = participations::of_pool(conn, pool.id)?;

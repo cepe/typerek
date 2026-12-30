@@ -1,18 +1,19 @@
 use axum::Router;
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use super::ApiResult;
 use super::auth::Session;
 use super::extract::Json;
-use super::validation::{Field, ValidationErrors};
+use super::validation::Field;
+use super::{ApiError, ApiResult};
 use crate::app::AppState;
+use crate::domain::{InvalidPassword, NewPassword};
 use crate::services::accounts;
 
 const PASSWORD: Field = Field { key: "password", label: "Hasło" };
 const CONFIRMATION: Field = Field { key: "password_confirmation", label: "Powtórz hasło" };
-const MIN_PASSWORD_LENGTH: usize = 6;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -41,19 +42,19 @@ pub struct Acceptance {
 }
 
 impl Acceptance {
-    fn validate(&self) -> ApiResult<()> {
-        let mut errors = ValidationErrors::default();
-        if self.password_confirmation.as_ref().is_some_and(|c| *c != self.password) {
-            errors.add(CONFIRMATION, "musi być taki sam jak w Hasło");
+    fn into_password(self) -> ApiResult<NewPassword> {
+        if self.password_confirmation.is_some_and(|confirmation| confirmation != self.password) {
+            return Err(ApiError::invalid(CONFIRMATION, "musi być taki sam jak w Hasło"));
         }
-        errors.require_present(PASSWORD, &self.password);
-        if self.password.chars().count() < MIN_PASSWORD_LENGTH {
-            errors.add(
-                PASSWORD,
-                format!("jest za krótkie (przynajmniej {MIN_PASSWORD_LENGTH} znaków)"),
-            );
-        }
-        errors.into_result()
+        NewPassword::new(self.password).map_err(|error| {
+            let problem = match error {
+                InvalidPassword::Blank => "nie może być puste".to_owned(),
+                InvalidPassword::TooShort { min } => {
+                    format!("jest za krótkie (przynajmniej {min} znaków)")
+                }
+            };
+            ApiError::invalid(PASSWORD, problem)
+        })
     }
 }
 
@@ -64,9 +65,10 @@ async fn accept(
     Json(acceptance): Json<Acceptance>,
 ) -> ApiResult<Json<Session>> {
     accounts::invited_user(&app.db.lock(), &app.tokens, &token)?;
-    acceptance.validate()?;
-    let digest = app.passwords.hash(acceptance.password).await?;
+    let password = acceptance.into_password()?;
+    let digest = app.passwords.hash(password).await?;
     // Checks the invitation again: it may have been used while hashing.
-    let user = accounts::accept_invitation(&mut app.db.lock(), &app.tokens, &token, &digest)?;
+    let user =
+        accounts::accept_invitation(&mut app.db.lock(), &app.tokens, &token, &digest, Utc::now())?;
     Ok(Json(Session::start(&app, user)?))
 }

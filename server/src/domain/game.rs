@@ -11,8 +11,15 @@ pub struct Match {
     pub team_b: String,
     pub start: DateTime<Utc>,
     pub odds: Odds,
-    pub result_a: Option<i64>,
-    pub result_b: Option<i64>,
+    /// Known once the match is finished.
+    pub score: Option<Score>,
+}
+
+/// The goals of both teams.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Score {
+    pub a: u32,
+    pub b: u32,
 }
 
 impl Match {
@@ -33,8 +40,7 @@ impl Match {
                 win_tie_b: odds(Bet::WinTieB),
                 not_tie: odds(Bet::NotTie),
             },
-            result_a: self.result_b,
-            result_b: self.result_a,
+            score: self.score.map(|Score { a, b }| Score { a: b, b: a }),
         }
     }
 
@@ -48,16 +54,12 @@ impl Match {
     }
 
     pub fn finished(&self) -> bool {
-        self.score().is_some()
-    }
-
-    pub fn score(&self) -> Option<(i64, i64)> {
-        self.result_a.zip(self.result_b)
+        self.score.is_some()
     }
 
     /// The bets that won; empty while the match is unfinished.
     pub fn winning_bets(&self) -> &'static [Bet] {
-        match self.score().map(|(a, b)| a.cmp(&b)) {
+        match self.score.map(|score| score.a.cmp(&score.b)) {
             None => &[],
             Some(Ordering::Greater) => &[Bet::WinA, Bet::WinTieA, Bet::NotTie],
             Some(Ordering::Less) => &[Bet::WinB, Bet::WinTieB, Bet::NotTie],
@@ -86,7 +88,7 @@ pub(super) mod tests {
     use super::*;
 
     /// A match with distinct odds, finished with the given score.
-    pub(crate) fn finished(id: i64, result_a: i64, result_b: i64) -> Match {
+    pub(crate) fn finished(id: i64, a: u32, b: u32) -> Match {
         Match {
             id,
             team_a: "A".into(),
@@ -100,8 +102,7 @@ pub(super) mod tests {
                 win_tie_b: Some(2.1),
                 not_tie: Some(1.2),
             },
-            result_a: Some(result_a),
-            result_b: Some(result_b),
+            score: Some(Score { a, b }),
         }
     }
 
@@ -124,7 +125,7 @@ pub(super) mod tests {
 
     #[test]
     fn an_unfinished_match_pays_nothing() {
-        let game = Match { result_b: None, ..finished(1, 2, 0) };
+        let game = Match { score: None, ..finished(1, 2, 0) };
         assert!(!game.finished());
         assert_eq!(game.payout(Bet::WinA), None);
         assert_eq!(game.max_payout(), Points::ZERO);

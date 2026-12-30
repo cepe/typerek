@@ -5,14 +5,16 @@ mod common;
 use axum::http::{Method, StatusCode};
 use chrono::{TimeDelta, Utc};
 use common::{Game, PASSWORD, TestApp};
+use rusqlite::params;
 use serde_json::{Value, json};
+use typerek::store::Timestamp;
 
 #[tokio::test]
 async fn signs_in_with_valid_credentials_only() {
     let app = TestApp::new();
     let amy = app.user("amy");
 
-    let session = app.login("amy", PASSWORD).await;
+    let session = app.login("amy ", PASSWORD).await;
     assert_eq!(session.status, StatusCode::OK);
     assert_eq!(session.json["user"]["id"], amy.id);
     let me = app.request(Method::GET, "/api/v1/me", session.json["token"].as_str(), None).await;
@@ -123,11 +125,12 @@ async fn only_admins_manage_users() {
     let listed = app.get("/api/v1/users", &admin).await;
     let names: Vec<_> = listed.json.as_array().unwrap().iter().map(|u| &u["username"]).collect();
     assert_eq!(names, ["admin", "amy", "bob"]);
-    // Without any bets, taking the confirmation back removes bob from the tournament.
-    for (fin, players) in [(json!(true), 3), (json!(false), 3), (json!(true), 3)] {
-        let toggled = app.send(Method::PATCH, &format!("{user}/fin"), &admin, Value::Null).await;
-        assert_eq!(toggled.json["fin"], fin);
-        assert_eq!(app.query("SELECT count(*) FROM participations"), players);
+    // Taking the confirmation back does not remove bob from the tournament.
+    for fin in [true, true, false] {
+        let body = json!({ "fin": fin });
+        let updated = app.send(Method::PATCH, &format!("{user}/fin"), &admin, body).await;
+        assert_eq!(updated.json["fin"], fin);
+        assert_eq!(app.query("SELECT count(*) FROM participations"), 3);
     }
     let deleted = app.send(Method::DELETE, &user, &admin, Value::Null).await;
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
@@ -141,8 +144,8 @@ async fn taking_back_a_confirmation_keeps_a_player_with_bets() {
     app.answer(app.game(&Game::started()), &amy, "tie");
     let path = format!("/api/v1/users/{}/fin", amy.id);
     for fin in [true, false] {
-        let toggled = app.send(Method::PATCH, &path, &admin, Value::Null).await;
-        assert_eq!(toggled.json["fin"], fin);
+        let updated = app.send(Method::PATCH, &path, &admin, json!({ "fin": fin })).await;
+        assert_eq!(updated.json["fin"], fin);
     }
     assert_eq!(app.query("SELECT count(*) FROM answers"), 1);
 }
@@ -207,6 +210,8 @@ async fn updates_only_the_given_settings() {
 
     expected["theme"] = "auto".into();
     assert_eq!(patch(json!({ "theme": "auto" })).await.json["settings"], expected);
+    // Notifications are on as long as a device is subscribed, whatever the client says.
+    assert_eq!(patch(json!({ "push_enabled": true })).await.json["settings"], expected);
     assert_eq!(patch(json!({ "theme": "neon" })).await.json["settings"], expected);
 
     expected["favorite_user_ids"] = json!([bob.id]);
@@ -232,4 +237,33 @@ async fn counts_enabled_settings() {
             "virtual_players": 0, "seed_strategy": 0, "rule_strategy": 0, "theme": 1,
         })
     );
+}
+
+#[tokio::test]
+async fn nobody_is_added_to_a_tournament_that_is_over() {
+    let app = TestApp::new();
+    let admin = app.admin();
+    let game = app.game(&Game::finished((1, 0)));
+    let accept = async |username: &str| {
+        let invited =
+            app.send(Method::POST, "/api/v1/users", &admin, json!({ "username": username })).await;
+        let path =
+            format!("/api/v1/invitations/{}/accept", invited.json["token"].as_str().unwrap());
+        let body = json!({ "password": PASSWORD });
+        let accepted = app.request(Method::POST, path, None, Some(body)).await;
+        assert_eq!(accepted.status, StatusCode::OK);
+    };
+    let pool = async || app.get("/api/v1/pools", &admin).await.json[0].clone();
+
+    accept("on time").await;
+    assert_eq!((&pool().await["players"], &pool().await["open"]), (&json!(2), &json!(true)));
+
+    let long_ago = Timestamp(Utc::now() - TimeDelta::days(30));
+    app.state
+        .db
+        .lock()
+        .execute("UPDATE matches SET start = ?2 WHERE id = ?1", params![game, long_ago])
+        .unwrap();
+    accept("late").await;
+    assert_eq!((&pool().await["players"], &pool().await["open"]), (&json!(2), &json!(false)));
 }

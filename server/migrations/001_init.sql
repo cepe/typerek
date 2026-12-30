@@ -20,7 +20,7 @@ CREATE TABLE tournaments (
 ) STRICT;
 
 -- A group of players competing in one tournament. Most tournaments have a single,
--- unnamed pool. The newest pool is the one shown by default.
+-- unnamed pool.
 CREATE TABLE pools (
     id                 INTEGER PRIMARY KEY AUTOINCREMENT,
     tournament_id      INTEGER NOT NULL REFERENCES tournaments (id),
@@ -55,7 +55,8 @@ CREATE TABLE matches (
     result_a   INTEGER,
     result_b   INTEGER,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    CHECK ((result_a IS NULL) = (result_b IS NULL))
 ) STRICT;
 CREATE INDEX matches_tournament_start ON matches (tournament_id, start);
 

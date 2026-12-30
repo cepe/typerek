@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
 import {
   useCreateInvitation,
   useDeleteUser,
+  usePools,
   useResendInvitation,
-  useToggleFin,
+  useSetFin,
   useUsers,
 } from '@/api/hooks'
 import { apiErrorMessage } from '@/api/client'
@@ -24,9 +26,9 @@ function StatusBadge({ user }: { user: User }) {
 }
 
 function FinToggle({ user, onError }: { user: User; onError: (error: unknown) => void }) {
-  const toggle = useToggleFin()
+  const setFin = useSetFin()
   return (
-    <button type="button" title="Kliknij, aby przełączyć" disabled={toggle.isPending} onClick={() => toggle.mutate(user.id, { onError })}>
+    <button type="button" title="Kliknij, aby przełączyć" disabled={setFin.isPending} onClick={() => setFin.mutate({ id: user.id, fin: !user.fin }, { onError })}>
       {user.fin ? (
         <span className="badge badge-success cursor-pointer">Potwierdzony</span>
       ) : user.fin === null ? (
@@ -38,9 +40,20 @@ function FinToggle({ user, onError }: { user: User; onError: (error: unknown) =>
   )
 }
 
-// Invitations and the list of accounts, for admins.
+// Opens the list for the newest tournament, whether or not the admin plays in it. Works
+// without any tournament too, so that people can be invited first.
+export function NewestPoolUsers() {
+  const { data: pools, isLoading } = usePools()
+  if (isLoading) return <Loading />
+  if (!pools) return <ErrorBox />
+  return pools.length > 0 ? <Navigate to={`/pools/${pools[0].id}/users`} replace /> : <UsersPage />
+}
+
+// Invitations and the list of accounts, for admins. Confirmations are about the pool.
 export default function UsersPage() {
   const { user: me } = useAuth()
+  const navigate = useNavigate()
+  const { data: pools } = usePools()
   const { data: users, isLoading, isError } = useUsers()
   const pool = useCurrentPool()
   const createInvitation = useCreateInvitation()
@@ -163,7 +176,20 @@ export default function UsersPage() {
         <i className="fas fa-users text-brand" aria-hidden="true" /> Lista użytkowników{' '}
         <span className="badge-count">{users?.length ?? 0}</span>
       </h2>
-      {pool && <p className="mb-4 text-sm text-muted">Potwierdzenie dotyczy udziału w: {poolTitle(pool)}</p>}
+      {pool && (
+        <label className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted">
+          Potwierdzenie dotyczy udziału w:
+          <select
+            className="field w-auto"
+            value={pool.id}
+            onChange={(e) => navigate(`/pools/${e.target.value}/users`)}
+          >
+            {pools?.map((other) => (
+              <option key={other.id} value={other.id}>{poolTitle(other)}</option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {isLoading ? (
         <Loading />

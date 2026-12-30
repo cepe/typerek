@@ -15,8 +15,8 @@ pub struct MatchView {
     start: DateTime<Utc>,
     started: bool,
     finished: bool,
-    result_a: Option<i64>,
-    result_b: Option<i64>,
+    result_a: Option<u32>,
+    result_b: Option<u32>,
     odds: Odds,
     /// The viewer's own bet.
     my_answer: Option<Bet>,
@@ -32,8 +32,8 @@ impl MatchView {
             team_a: game.team_a,
             team_b: game.team_b,
             start: game.start,
-            result_a: game.result_a,
-            result_b: game.result_b,
+            result_a: game.score.map(|score| score.a),
+            result_b: game.score.map(|score| score.b),
             odds: game.odds,
             my_answer: mine.map(|answer| answer.bet),
             my_locked: mine.is_some_and(|answer| answer.locked),
@@ -114,7 +114,7 @@ pub fn alphabetical_standings(
     conn: &Connection,
     pool: &Pool,
 ) -> rusqlite::Result<Vec<Standing>> {
-    let mut standings = app.rankings.standings(&app.db, conn, pool)?.to_vec();
+    let mut standings = app.rankings.standings(conn, pool)?.to_vec();
     standings.sort_by_cached_key(|s| crate::domain::collation_key(&s.user.username));
     Ok(standings)
 }

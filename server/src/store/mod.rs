@@ -15,21 +15,34 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, Result, ensure};
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 
 pub use timestamp::Timestamp;
 
 const MIGRATIONS: &[&str] = &[include_str!("../../migrations/001_init.sql")];
 
-/// The application's single database connection. Requests take a few milliseconds,
-/// the summaries of all pools some tens, so sharing one connection is simpler than a pool and rules
-/// out write conflicts.
+/// The application's single database connection. Requests hold it for about a
+/// millisecond, so sharing one is simpler than a pool and rules out write conflicts.
 pub struct Db {
     conn: Mutex<Connection>,
-    /// Counts the changes made through this connection to the tables that rankings are
-    /// computed from. Bets are not among them: they only count once their match has a
-    /// result, and by then they are closed.
+    revisions: Revisions,
+}
+
+/// Tells the revisions of the data that rankings are computed from.
+#[derive(Clone, Default)]
+pub struct Revisions {
+    /// Counts the changes of matches and participants made, or taken back, through the
+    /// application's own connection. Bets are left out: they only count once their match has
+    /// a result, and by then they are closed.
     changes: Arc<AtomicU64>,
+}
+
+impl Revisions {
+    /// The revision of what can now be read through the application's connection.
+    pub fn current(&self, conn: &Connection) -> rusqlite::Result<Revision> {
+        let others = conn.query_row("PRAGMA data_version", [], |row| row.get(0))?;
+        Ok(Revision { own: self.changes.load(Ordering::Relaxed), others })
+    }
 }
 
 /// Identifies a state of the matches and the participants. As long as it stays the same,
@@ -72,14 +85,22 @@ impl Db {
         conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
         migrate(&mut conn, MIGRATIONS)?;
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-        let changes = Arc::new(AtomicU64::new(0));
-        let counter = Arc::clone(&changes);
+        // A transaction that starts with reading could not wait for another process to finish
+        // writing once it needs to write itself.
+        conn.set_transaction_behavior(TransactionBehavior::Immediate);
+
+        let revisions = Revisions::default();
+        let rollbacks = Arc::clone(&revisions.changes);
+        conn.rollback_hook(Some(move || {
+            rollbacks.fetch_add(1, Ordering::Relaxed);
+        }))?;
+        let counter = Arc::clone(&revisions.changes);
         conn.update_hook(Some(move |_, _: &str, table: &str, _| {
             if matches!(table, "matches" | "participations") {
                 counter.fetch_add(1, Ordering::Relaxed);
             }
         }))?;
-        Ok(Self { conn: Mutex::new(conn), changes })
+        Ok(Self { conn: Mutex::new(conn), revisions })
     }
 
     /// A panic while holding the lock rolls back its transaction, so the connection
@@ -88,10 +109,14 @@ impl Db {
         self.conn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Takes the locked connection, so that the revision fits what is read through it.
-    pub fn revision(&self, conn: &Connection) -> rusqlite::Result<Revision> {
-        let others = conn.query_row("PRAGMA data_version", [], |row| row.get(0))?;
-        Ok(Revision { own: self.changes.load(Ordering::Relaxed), others })
+    pub fn revisions(&self) -> Revisions {
+        self.revisions.clone()
+    }
+
+    /// Writes a consistent copy of the database to a new file.
+    pub fn backup(&self, file: &str) -> Result<()> {
+        self.lock().execute("VACUUM INTO ?", [file])?;
+        Ok(())
     }
 }
 
@@ -138,15 +163,65 @@ mod tests {
         assert!(conn.prepare("SELECT 1 FROM a").unwrap().exists([]).unwrap());
     }
 
+    /// Two connections to one database file, as if held by two processes.
+    fn with_two_connections(test: impl FnOnce(&Db, &Db)) {
+        static COUNT: AtomicU64 = AtomicU64::new(0);
+        let name =
+            format!("typerek-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+        let dir = std::env::temp_dir().join(name);
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("test.sqlite3");
+        test(&Db::open(&path).unwrap(), &Db::open(&path).unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    const CHANGE: &str = "INSERT INTO tournaments (name) VALUES ('x')";
+
     #[test]
     fn the_revision_notices_other_processes() {
-        let path = std::env::temp_dir().join(format!("typerek-{}.sqlite3", std::process::id()));
-        let (db, other) = (Db::open(&path).unwrap(), Db::open(&path).unwrap());
-        let revision = || db.revision(&db.lock()).unwrap();
-        let before = revision();
-        assert!(before == revision());
-        other.lock().execute("INSERT INTO tournaments (name) VALUES ('x')", []).unwrap();
-        assert!(before != revision());
-        std::fs::remove_file(path).unwrap();
+        with_two_connections(|db, other| {
+            let revision = || db.revisions().current(&db.lock()).unwrap();
+            let before = revision();
+            assert!(before == revision());
+            other.lock().execute(CHANGE, []).unwrap();
+            assert!(before != revision());
+        });
+    }
+
+    #[test]
+    fn the_revision_notices_a_rollback() {
+        let db = Db::open_in_memory().unwrap();
+        let mut conn = db.lock();
+        conn.execute(CHANGE, []).unwrap();
+        let tx = conn.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO matches (tournament_id, team_a, team_b, start, created_at, updated_at)
+             VALUES (1, 'A', 'B', '', '', '')",
+            [],
+        )
+        .unwrap();
+        let within = db.revisions().current(&tx).unwrap();
+        tx.rollback().unwrap();
+        assert!(within != db.revisions().current(&conn).unwrap());
+    }
+
+    #[test]
+    fn a_transaction_waits_for_another_process_to_finish_writing() {
+        with_two_connections(|db, other| {
+            let other = other.lock();
+            other.execute_batch("BEGIN IMMEDIATE").unwrap();
+            std::thread::scope(|scope| {
+                let bet = scope.spawn(|| {
+                    let mut conn = db.lock();
+                    let tx = conn.transaction()?;
+                    tx.query_row("SELECT count(*) FROM users", [], |_| Ok(()))?;
+                    tx.execute(CHANGE, [])?;
+                    tx.commit()
+                });
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                other.execute_batch("COMMIT").unwrap();
+                bet.join().unwrap().unwrap();
+            });
+        });
     }
 }

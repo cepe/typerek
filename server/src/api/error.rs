@@ -49,7 +49,7 @@ struct Details<'a> {
 
 impl ApiError {
     /// A single field has an unacceptable value.
-    pub fn invalid(field: Field, message: &str) -> Self {
+    pub fn invalid(field: Field, message: impl Into<String>) -> Self {
         let mut errors = ValidationErrors::default();
         errors.add(field, message);
         Self::Validation(errors)

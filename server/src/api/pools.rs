@@ -4,6 +4,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, put};
+use chrono::Utc;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +12,7 @@ use super::extract::{Admin, CurrentUser, Id, Json};
 use super::validation::{Field, ValidationErrors};
 use super::{ApiError, ApiResult};
 use crate::app::{App, AppState};
-use crate::domain::{Player, Points, Pool, Standing, User};
+use crate::domain::{Player, Points, Pool, Standing, User, open_to_newcomers};
 use crate::services::{self, pools::PoolDetails};
 use crate::store::{matches, pools, users};
 
@@ -35,6 +36,8 @@ pub struct PoolSummary {
     finished_matches: usize,
     /// Whether the viewer takes part.
     joined: bool,
+    /// Whether new players can still join.
+    open: bool,
     /// Everyone in the top three; empty until a match has finished.
     podium: Vec<Standing>,
 }
@@ -42,8 +45,9 @@ pub struct PoolSummary {
 impl PoolSummary {
     fn load(app: &App, conn: &Connection, pool: Pool, viewer: &User) -> rusqlite::Result<Self> {
         let matches = matches::of_tournament(conn, pool.tournament_id)?;
+        let open = open_to_newcomers(&matches, Utc::now());
         let finished_matches = matches.iter().filter(|game| game.finished()).count();
-        let standings = app.rankings.standings(&app.db, conn, &pool)?;
+        let standings = app.rankings.standings(conn, &pool)?;
         let players = standings.len();
         let joined = standings.iter().any(|standing| standing.user.id == viewer.id);
         let podium = standings
@@ -51,7 +55,7 @@ impl PoolSummary {
             .filter(|standing| finished_matches > 0 && standing.position <= PODIUM)
             .cloned()
             .collect();
-        Ok(Self { pool, players, matches: matches.len(), finished_matches, joined, podium })
+        Ok(Self { pool, players, matches: matches.len(), finished_matches, joined, open, podium })
     }
 }
 
@@ -148,7 +152,7 @@ async fn career(
         if matches::finished(&conn, pool.tournament_id)?.is_empty() {
             continue;
         }
-        let standings = app.rankings.standings(&app.db, &conn, &pool)?;
+        let standings = app.rankings.standings(&conn, &pool)?;
         let players = standings.len();
         if let Some(standing) = standings.iter().find(|s| s.user.id == id) {
             seasons.push(Season {

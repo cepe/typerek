@@ -1,6 +1,8 @@
 use anyhow::Result;
 use tokio::task::spawn_blocking;
 
+use crate::domain::NewPassword;
+
 /// Hashes and verifies passwords off the async threads, since bcrypt is slow by design.
 #[derive(Clone)]
 pub struct Passwords {
@@ -17,9 +19,9 @@ impl Passwords {
         Ok(Self { cost, decoy: bcrypt::hash("decoy", cost)? })
     }
 
-    pub async fn hash(&self, password: String) -> Result<String> {
+    pub async fn hash(&self, password: NewPassword) -> Result<String> {
         let cost = self.cost;
-        Ok(spawn_blocking(move || bcrypt::hash(password, cost)).await??)
+        Ok(spawn_blocking(move || bcrypt::hash(password.into_inner(), cost)).await??)
     }
 
     /// Whether the password matches; always `false` without a digest.

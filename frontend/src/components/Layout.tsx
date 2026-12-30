@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useMatch, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
 import { useRanking } from '@/api/hooks'
 import { pointsDisplay } from '@/lib/format'
@@ -11,6 +11,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const { path } = usePoolScope()
+  const onUsersPage = useMatch('/pools/:poolId/users') !== null
   const pool = useCurrentPool()
   const { data: ranking } = useRanking()
   const standing = ranking?.entries.find((entry) => entry.user.id === user?.id)
@@ -78,7 +79,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                   don't overflow the menu; the mobile dropdown still shows their labels. */}
               {isAdmin && (
                 <li>
-                  <NavLink to="/users" className={linkClass} title="Zaproszenia">
+                  <NavLink to="/users" className={linkClass({ isActive: onUsersPage })} title="Zaproszenia">
                     <i className="far fa-envelope" aria-hidden="true" />
                     <span className="lg:hidden">Zaproszenia</span>
                   </NavLink>

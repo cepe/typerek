@@ -9,6 +9,7 @@ use tracing_subscriber::EnvFilter;
 use typerek::app::{App, AppState};
 use typerek::auth::Passwords;
 use typerek::config::{self, Config};
+use typerek::domain::{NewPassword, Username};
 use typerek::services::accounts;
 use typerek::store::Db;
 use typerek::{api, import, push};
@@ -37,7 +38,7 @@ async fn main() -> Result<()> {
         [] | ["serve"] => serve(app()?).await,
         ["import", manifest] => import(Path::new(manifest)),
         ["backup", file] => backup(file),
-        ["create-admin"] => create_admin(&*app()?).await,
+        ["create-admin"] => create_admin().await,
         ["vapid-keys"] => {
             print_vapid_keys();
             Ok(())
@@ -53,7 +54,11 @@ async fn main() -> Result<()> {
 fn app() -> Result<AppState> {
     let config = Config::from_env()?;
     let db = Db::open(&config.database_path)?;
-    App::new(config, db, Passwords::new(Passwords::DEFAULT_COST)?)
+    App::new(config, db, passwords()?)
+}
+
+fn passwords() -> Result<Passwords> {
+    Passwords::new(Passwords::DEFAULT_COST)
 }
 
 async fn serve(app: AppState) -> Result<()> {
@@ -93,20 +98,20 @@ fn import(manifest: &Path) -> Result<()> {
 
 fn backup(file: &str) -> Result<()> {
     let db = Db::open_existing(&config::database_path()?)?;
-    db.lock().execute("VACUUM INTO ?", [file])?;
-    Ok(())
+    db.backup(file)
 }
 
-async fn create_admin(app: &App) -> Result<()> {
+async fn create_admin() -> Result<()> {
     let username =
         config::optional("TYPEREK_ADMIN_USERNAME").context("TYPEREK_ADMIN_USERNAME must be set")?;
     let password =
         config::optional("TYPEREK_ADMIN_PASSWORD").context("TYPEREK_ADMIN_PASSWORD must be set")?;
-    let digest = app.passwords.hash(password).await?;
+    let username = Username::new(&username)?;
+    let digest = passwords()?.hash(NewPassword::new(password)?).await?;
+    let db = Db::open(&config::database_path()?)?;
 
-    accounts::create_admin(&mut app.db.lock(), &username, &digest)
-        .context("cannot create the user")?;
-    println!("Created admin {username}");
+    accounts::create_admin(&mut db.lock(), &username, &digest).context("cannot create the user")?;
+    println!("Created admin {}", username.as_str());
     Ok(())
 }
 

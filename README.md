@@ -4,8 +4,8 @@ Predict the outcomes of football-championship matches with your friends.
 
 One small container with an SQLite file: a Rust server that exposes a JSON API under
 `/api/v1` and serves the React app from the same origin. It keeps every edition of the
-game. Each tournament has its own matches, bets and ranking, and the newest one is shown
-by default.
+game. Each tournament has its own matches, bets and ranking, and the player's newest one is
+shown by default.
 
 ## Quick start
 
@@ -20,7 +20,10 @@ docker compose up -d        # http://localhost:8000
 ```
 
 Sign in, add a tournament under *Turnieje* and its matches under *Mecze*. Players join a
-tournament by accepting an invitation or placing their first bet in it.
+tournament by accepting an invitation or placing their first bet in it. They see the
+tournaments they took part in and those they can still join, until a week after the last
+match. Of the leagues of one tournament they see only their own, once they have joined it.
+Administrators see everything.
 
 [docs/deployment.md](docs/deployment.md) covers production: the reverse proxy, filling
 the database with past editions, push notifications, backups and updates.
@@ -32,7 +35,7 @@ The server lives in [`server/`](server/), the frontend in [`frontend/`](frontend
 ```bash
 cd server
 export SECRET_KEY_BASE=dev
-TYPEREK_ADMIN_USERNAME=admin TYPEREK_ADMIN_PASSWORD=admin cargo run -- create-admin
+TYPEREK_ADMIN_USERNAME=admin TYPEREK_ADMIN_PASSWORD=change-me cargo run -- create-admin
 cargo run                   # the API on :8000
 
 cd frontend

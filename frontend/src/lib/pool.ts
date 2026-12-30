@@ -22,10 +22,16 @@ export function poolScope(poolId: string | undefined): PoolScope {
   }
 }
 
-// The newest tournament; if it has several pools, one the viewer takes part in.
+// The pools the viewer takes part in, and those of other tournaments that they can still
+// join. Another league of a tournament they already play in is none of their business.
+export function poolsOfViewer(pools: Pool[]): Pool[] {
+  const played = new Set(pools.filter(({ joined }) => joined).map(({ tournament }) => tournament))
+  return pools.filter(({ joined, open, tournament }) => joined || (open && !played.has(tournament)))
+}
+
+// The newest pool of the viewer, or simply the newest one if they have none.
 export function defaultPool(pools: Pool[]): Pool | undefined {
-  const [newest] = pools
-  return pools.find(({ tournament, joined }) => joined && tournament === newest.tournament) ?? newest
+  return poolsOfViewer(pools)[0] ?? pools[0]
 }
 
 function useScopedPool(): { poolId: string | undefined; pool: Pool | undefined } {

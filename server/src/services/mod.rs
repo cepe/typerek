@@ -1,5 +1,5 @@
-//! What the application does: each operation checks the rules and makes its changes in one
-//! transaction. Knows nothing about HTTP; plain reads go straight to the store.
+//! What the application does. An operation checks the rules and makes all its changes in one
+//! transaction. This layer knows nothing about HTTP; plain reads go straight to the store.
 
 pub mod accounts;
 pub mod betting;

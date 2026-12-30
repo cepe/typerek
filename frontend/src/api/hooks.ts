@@ -209,7 +209,7 @@ export function useDeleteMatch() {
 
 export type PoolAttributes = Pick<Pool, 'tournament' | 'name' | 'rewarded_positions'>
 
-// Adds a pool, or changes the one with the given id. A new one becomes the default, so
+// Adds a pool, or changes the one with the given id. It may change the default, so
 // everything cached may be about another pool now.
 export function useSavePool(id?: number) {
   const qc = useQueryClient()
@@ -234,12 +234,21 @@ export function useResendInvitation() {
   })
 }
 
-export function useToggleFin() {
+// Participants appear on the list of users, in the ranking and in the summaries.
+function invalidateParticipants(qc: QueryClient) {
+  for (const queryKey of [queryKeys.users, queryKeys.ranking, queryKeys.pools]) {
+    qc.invalidateQueries({ queryKey })
+  }
+}
+
+export function useSetFin() {
   const qc = useQueryClient()
   const pool = usePoolScope()
   return useMutation({
-    mutationFn: (id: number) => api.patch<User>(pool.api(`/users/${id}/fin`)),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.users }),
+    mutationFn: ({ id, fin }: { id: number; fin: boolean }) =>
+      api.patch<User>(pool.api(`/users/${id}/fin`), { fin }),
+    // Confirming someone makes them a participant.
+    onSuccess: () => invalidateParticipants(qc),
   })
 }
 
@@ -247,6 +256,6 @@ export function useDeleteUser() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api.delete(`/users/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.users }),
+    onSuccess: () => invalidateParticipants(qc),
   })
 }

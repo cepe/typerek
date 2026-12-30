@@ -18,8 +18,8 @@ function setup() {
   const queryClient = new QueryClient()
   // The viewer plays in the older league of the newest tournament.
   queryClient.setQueryData(['pools'], [
-    { id: 5, tournament: 'Euro 2028', joined: false },
-    { id: 4, tournament: 'Euro 2028', joined: true },
+    { id: 5, tournament: 'Euro 2028', joined: false, open: true },
+    { id: 4, tournament: 'Euro 2028', joined: true, open: true },
   ])
   const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
   const tools = createTools(queryClient)

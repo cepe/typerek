@@ -11,10 +11,10 @@ use serde::{Deserialize, Serialize};
 use super::extract::{Admin, CurrentUser, Id, InPool, Json};
 use super::headers::base_url;
 use super::matches::ProfileMatch;
-use super::validation::{Field, ValidationErrors};
+use super::validation::Field;
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
-use crate::domain::{Bet, User};
+use crate::domain::{Bet, InvalidUsername, User, Username};
 use crate::services::{accounts, pools};
 use crate::store::{answers, matches, participations, users};
 
@@ -24,7 +24,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/users", get(list).post(create))
         .route("/users/{id}", get(show).delete(delete))
-        .route("/users/{id}/fin", patch(toggle_fin))
+        .route("/users/{id}/fin", patch(set_fin))
         .route("/users/{id}/resend-invitation", post(resend_invitation))
 }
 
@@ -120,11 +120,17 @@ async fn create(
     headers: HeaderMap,
     Json(new): Json<NewUser>,
 ) -> ApiResult<(StatusCode, Json<Invitation>)> {
-    let mut errors = ValidationErrors::default();
-    errors.require_text(USERNAME, &new.username);
-    errors.into_result()?;
-    let user = accounts::invite(&mut app.db.lock(), &new.username, &admin)?;
+    let username = Username::new(&new.username)
+        .map_err(|error| ApiError::invalid(USERNAME, username_problem(&error)))?;
+    let user = accounts::invite(&mut app.db.lock(), &username, &admin)?;
     Ok((StatusCode::CREATED, Json(invitation(&app, pool, user, &headers)?)))
+}
+
+fn username_problem(error: &InvalidUsername) -> &'static str {
+    match error {
+        InvalidUsername::Blank => "nie może być puste",
+        InvalidUsername::TooLong => "jest za długie (maksymalnie 255 znaków)",
+    }
 }
 
 /// Also serves as a password reset for users who are already active.
@@ -179,13 +185,19 @@ async fn delete(State(app): State<AppState>, _: Admin, Id(id): Id) -> ApiResult<
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn toggle_fin(
+#[derive(Deserialize)]
+pub struct FinRequest {
+    fin: bool,
+}
+
+async fn set_fin(
     State(app): State<AppState>,
     _: Admin,
     InPool(pool): InPool,
     Id(id): Id,
+    Json(request): Json<FinRequest>,
 ) -> ApiResult<Json<UserView>> {
     let mut conn = app.db.lock();
-    let user = pools::toggle_fin(&mut conn, &pool, id)?;
+    let user = pools::set_fin(&mut conn, &pool, id, request.fin)?;
     Ok(Json(UserView::load(&conn, Some(pool.id), user)?))
 }

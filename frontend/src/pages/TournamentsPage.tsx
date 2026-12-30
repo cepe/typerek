@@ -7,7 +7,7 @@ import PoolForm from '@/components/PoolForm'
 import RankBadge from '@/components/RankBadge'
 import { ErrorBox, Loading } from '@/components/Status'
 import { pointsDisplay } from '@/lib/format'
-import { poolTitle } from '@/lib/pool'
+import { poolsOfViewer, poolTitle } from '@/lib/pool'
 import { matchCountLabel } from '@/lib/teams'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
@@ -56,7 +56,18 @@ function PoolCard({ pool, onEdit }: { pool: Pool; onEdit?: () => void }) {
   )
 }
 
-// Every tournament with its podium, newest first.
+function PoolGrid({ pools, onEdit }: { pools: Pool[]; onEdit?: (pool: Pool) => void }) {
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {pools.map((pool) => (
+        <PoolCard key={pool.id} pool={pool} onEdit={onEdit && (() => onEdit(pool))} />
+      ))}
+    </div>
+  )
+}
+
+// The viewer's tournaments and those they can still join, newest first. Administrators
+// also get the others, to manage them.
 export default function TournamentsPage() {
   const { isAdmin } = useAuth()
   const { data, isLoading } = usePools()
@@ -66,6 +77,9 @@ export default function TournamentsPage() {
 
   if (isLoading) return <Loading />
   if (!data) return <ErrorBox />
+  const own = poolsOfViewer(data)
+  const others = isAdmin ? data.filter((pool) => !own.includes(pool)) : []
+  const onEdit = isAdmin ? setForm : undefined
   return (
     <>
       <h1 className="mb-4 flex items-center gap-2">
@@ -83,12 +97,14 @@ export default function TournamentsPage() {
           onDone={() => setForm(null)}
         />
       )}
-      {data.length === 0 && <div className="card card-body text-center text-muted">Brak turniejów</div>}
-      <div className="grid gap-4 md:grid-cols-2">
-        {data.map((pool) => (
-          <PoolCard key={pool.id} pool={pool} onEdit={isAdmin ? () => setForm(pool) : undefined} />
-        ))}
-      </div>
+      {own.length === 0 && <div className="card card-body text-center text-muted">Brak turniejów</div>}
+      <PoolGrid pools={own} onEdit={onEdit} />
+      {others.length > 0 && (
+        <>
+          <h2 className="mb-4 mt-8">Pozostałe turnieje</h2>
+          <PoolGrid pools={others} onEdit={onEdit} />
+        </>
+      )}
     </>
   )
 }

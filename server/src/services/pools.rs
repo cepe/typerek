@@ -14,7 +14,7 @@ pub struct PoolDetails {
     pub rewarded_positions: u32,
 }
 
-/// Adds a pool, which becomes the one shown by default.
+/// Adds a pool, together with its tournament unless that exists already.
 pub fn create(conn: &mut Connection, details: &PoolDetails) -> Result<Pool> {
     let PoolDetails { tournament, name, rewarded_positions } = details;
     let tx = conn.transaction()?;
@@ -52,14 +52,13 @@ pub fn update(conn: &mut Connection, id: i64, details: PoolDetails) -> Result<Po
     Ok(pool)
 }
 
-/// Marks the user as settled up for the pool, adding them to it if needed, or takes that
-/// back. They stay in the pool either way.
-pub fn toggle_fin(conn: &mut Connection, pool: &Pool, user_id: i64) -> Result<User> {
+/// Records whether the user has settled up for the pool, adding them to it if needed. They
+/// stay in the pool either way.
+pub fn set_fin(conn: &mut Connection, pool: &Pool, user_id: i64, fin: bool) -> Result<User> {
     let tx = conn.transaction()?;
     let user = users::find(&tx, user_id)?.ok_or(Error::NotFound)?;
-    let fin = participations::find(&tx, pool.id, user_id)?.is_some_and(|p| p.fin);
     participations::join(&tx, pool.id, user_id)?;
-    participations::set_fin(&tx, pool.id, user_id, !fin)?;
+    participations::set_fin(&tx, pool.id, user_id, fin)?;
     tx.commit()?;
     Ok(user)
 }

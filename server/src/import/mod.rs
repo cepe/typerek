@@ -300,7 +300,8 @@ fn import_matches(
         .collect()
 }
 
-/// Checks that the ranking is the same as the one computed from the old database, and describes the edition.
+/// Checks that the ranking is the same as the one computed from the old database, and
+/// describes the edition.
 fn verify(
     conn: &Connection,
     pool: &Pool,

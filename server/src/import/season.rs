@@ -4,11 +4,11 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 
 use super::table::{Row, Table};
 use super::{pg_dump, sqlite};
-use crate::domain::{Answer, Bet, Match, Odds, Settings};
+use crate::domain::{Answer, Bet, Match, Odds, Score, Settings};
 use crate::store::Timestamp;
 
 const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
@@ -98,6 +98,11 @@ fn read_user(row: Row<'_>) -> Result<OldUser> {
 }
 
 fn read_match(row: Row<'_>) -> Result<Match> {
+    let score = match (row.optional("result_a")?, row.optional("result_b")?) {
+        (Some(a), Some(b)) => Some(Score { a, b }),
+        (None, None) => None,
+        _ => bail!("only one team has a result"),
+    };
     Ok(Match {
         id: row.required("id")?,
         team_a: row.required("team_a")?,
@@ -111,8 +116,7 @@ fn read_match(row: Row<'_>) -> Result<Match> {
             win_tie_b: row.optional("win_tie_b")?,
             not_tie: row.optional("not_tie")?,
         },
-        result_a: row.optional("result_a")?,
-        result_b: row.optional("result_b")?,
+        score,
     })
 }
 

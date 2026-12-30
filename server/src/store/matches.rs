@@ -1,7 +1,7 @@
 use rusqlite::{Connection, OptionalExtension, Result, Row, named_params};
 
 use super::Timestamp;
-use crate::domain::{Match, Odds};
+use crate::domain::{Match, Odds, Score};
 
 fn from_row(row: &Row<'_>) -> Result<Match> {
     Ok(Match {
@@ -17,8 +17,7 @@ fn from_row(row: &Row<'_>) -> Result<Match> {
             win_tie_b: row.get("win_tie_b")?,
             not_tie: row.get("not_tie")?,
         },
-        result_a: row.get("result_a")?,
-        result_b: row.get("result_b")?,
+        score: Option::zip(row.get("result_a")?, row.get("result_b")?).map(|(a, b)| Score { a, b }),
     })
 }
 
@@ -65,8 +64,8 @@ pub fn create(conn: &Connection, tournament_id: i64, game: &Match) -> Result<i64
             ":win_tie_a": game.odds.win_tie_a,
             ":win_tie_b": game.odds.win_tie_b,
             ":not_tie": game.odds.not_tie,
-            ":result_a": game.result_a,
-            ":result_b": game.result_b,
+            ":result_a": game.score.map(|score| score.a),
+            ":result_b": game.score.map(|score| score.b),
             ":now": Timestamp::now(),
         },
         |row| row.get(0),
@@ -99,8 +98,8 @@ pub fn update(conn: &Connection, game: &Match) -> Result<()> {
         ":win_tie_a": game.odds.win_tie_a,
         ":win_tie_b": game.odds.win_tie_b,
         ":not_tie": game.odds.not_tie,
-        ":result_a": game.result_a,
-        ":result_b": game.result_b,
+        ":result_a": game.score.map(|score| score.a),
+        ":result_b": game.score.map(|score| score.b),
         ":now": Timestamp::now(),
     })?;
     Ok(())

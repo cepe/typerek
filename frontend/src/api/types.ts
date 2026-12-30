@@ -69,6 +69,8 @@ export interface Pool extends PoolRef {
   finished_matches: number
   // Whether the viewer takes part.
   joined: boolean
+  // Whether new players can still join: until a week after the last match so far.
+  open: boolean
   // Everyone in the top three; empty until a match has finished.
   podium: RankingEntry[]
 }

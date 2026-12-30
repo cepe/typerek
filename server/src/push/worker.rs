@@ -19,7 +19,8 @@ const POLL_INTERVAL: Duration = Duration::from_mins(1);
 const CONCURRENCY: usize = 8;
 
 /// Delivers queued messages as they appear, until `stop` is sent or dropped. Expired
-/// ones are discarded, and without VAPID keys all are, so that enabling push later releases no backlog.
+/// ones are discarded, and without VAPID keys all are, so that enabling push later releases
+/// no backlog.
 pub async fn run_worker(app: AppState, stop: oneshot::Receiver<()>) -> Result<()> {
     let stop = stop.map(|_| ()).shared();
     let client = app.config.vapid.as_ref().map(PushClient::new).transpose()?;

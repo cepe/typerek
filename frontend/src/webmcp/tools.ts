@@ -112,6 +112,7 @@ export function createTools(queryClient: QueryClient): ToolDescriptor[] {
             queryClient.invalidateQueries({ queryKey: queryKeys.matches }),
             queryClient.invalidateQueries({ queryKey: queryKeys.match(match_id) }),
             queryClient.invalidateQueries({ queryKey: queryKeys.ranking }),
+            queryClient.invalidateQueries({ queryKey: queryKeys.pools }),
           ])
           return ok(answer)
         } catch (error) {

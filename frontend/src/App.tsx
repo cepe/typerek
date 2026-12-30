@@ -13,7 +13,7 @@ import AdminPushPage from '@/pages/AdminPushPage'
 import TournamentsPage from '@/pages/TournamentsPage'
 import PlayerPage from '@/pages/PlayerPage'
 import MatchNewPage from '@/pages/MatchNewPage'
-import UsersPage from '@/pages/UsersPage'
+import UsersPage, { NewestPoolUsers } from '@/pages/UsersPage'
 import UserProfilePage from '@/pages/UserProfilePage'
 import PoolGate, { DefaultPool } from '@/components/PoolGate'
 import PwaReloadPrompt from '@/components/PwaReloadPrompt'
@@ -43,6 +43,7 @@ export default function App() {
             <Route path="matches/:id/edit" element={<MatchEditPage />} />
             <Route path="ranking" element={<RankingPage />} />
             <Route path="ranking/virtual/:key" element={<VirtualPlayerPage />} />
+            <Route path="users" element={<UsersPage />} />
             <Route path="users/:id" element={<UserProfilePage />} />
           </Route>
           <Route element={<PoolGate />}>
@@ -52,7 +53,7 @@ export default function App() {
           </Route>
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/admin/push" element={<AdminPushPage />} />
-          <Route path="/users" element={<UsersPage />} />
+          <Route path="/users" element={<NewestPoolUsers />} />
           <Route path="/players/:id" element={<PlayerPage />} />
           <Route path="/tournaments" element={<TournamentsPage />} />
         </Route>

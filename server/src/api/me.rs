@@ -56,7 +56,6 @@ pub struct SettingsRequest {
 struct SettingsPatch {
     drzewko_mode: Option<bool>,
     bet_lock: Option<bool>,
-    push_enabled: Option<bool>,
     push_results: Option<bool>,
     push_reminders: Option<bool>,
     theme: Option<String>,
@@ -72,7 +71,6 @@ impl SettingsPatch {
         let flags = [
             (&mut settings.drzewko_mode, self.drzewko_mode),
             (&mut settings.bet_lock, self.bet_lock),
-            (&mut settings.push_enabled, self.push_enabled),
             (&mut settings.push_results, self.push_results),
             (&mut settings.push_reminders, self.push_reminders),
             (&mut settings.match_order_by_ranking, self.match_order_by_ranking),

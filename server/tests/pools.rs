@@ -89,7 +89,7 @@ async fn admins_add_and_edit_pools() {
         created.json,
         json!({
             "id": 2, "tournament": "World Cup 2030", "name": null, "rewarded_positions": 4,
-            "players": 0, "matches": 0, "finished_matches": 0, "joined": false, "podium": [],
+            "players": 0, "matches": 0, "finished_matches": 0, "joined": false, "open": true, "podium": [],
         })
     );
     for taken in [next, json!({ "tournament": "" })] {
@@ -176,9 +176,9 @@ async fn rankings_follow_every_change_they_depend_on() {
     for (change, expected) in [
         (json!({ "result_a": 1, "result_b": 0 }), ("amy", 1.5)),
         (json!({ "win_a": 1.8 }), ("amy", 1.8)),
-        (json!({ "result_a": 0 }), ("admin", 0.0)),
-        (json!({ "result_a": 2 }), ("amy", 1.8)),
-        (json!({ "result_a": null }), ("admin", 0.0)),
+        (json!({ "result_a": 0, "result_b": 0 }), ("admin", 0.0)),
+        (json!({ "result_a": 2, "result_b": 0 }), ("amy", 1.8)),
+        (json!({ "result_a": null, "result_b": null }), ("admin", 0.0)),
     ] {
         app.send(Method::PUT, &path, &admin, change).await;
         assert_eq!(top().await, (expected.0.into(), expected.1, 2));

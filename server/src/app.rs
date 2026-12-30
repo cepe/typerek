@@ -26,7 +26,7 @@ impl App {
         Ok(Arc::new(Self {
             tokens: Tokens::new(&config.secret).context("invalid SECRET_KEY_BASE")?,
             passwords,
-            rankings: Rankings::default(),
+            rankings: Rankings::new(db.revisions()),
             outbox_changed: Notify::new(),
             db,
             config,

@@ -6,26 +6,30 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rusqlite::{Connection, Result};
 
 use crate::domain::{self, Answer, Match, Player, Pool, Progress, Standing};
-use crate::store::{Db, Revision, answers, matches, participations};
+use crate::store::{Revision, Revisions, answers, matches, participations};
 
-#[derive(Default)]
 pub struct Rankings {
+    revisions: Revisions,
     standings: PoolCache<Vec<Standing>>,
     histories: PoolCache<Vec<Progress>>,
 }
 
 impl Rankings {
+    pub fn new(revisions: Revisions) -> Self {
+        Self { revisions, standings: PoolCache::default(), histories: PoolCache::default() }
+    }
+
     /// The pool's ranking as of now, best first.
-    pub fn standings(&self, db: &Db, conn: &Connection, pool: &Pool) -> Result<Arc<Vec<Standing>>> {
-        self.standings.get_or_compute(pool.id, db.revision(conn)?, || {
+    pub fn standings(&self, conn: &Connection, pool: &Pool) -> Result<Arc<Vec<Standing>>> {
+        self.standings.get_or_compute(pool.id, self.revisions.current(conn)?, || {
             let (players, finished, answers) = scores(conn, pool)?;
             Ok(domain::standings(&players, &finished, &answers))
         })
     }
 
     /// How the pool's ranking changed with every finished match.
-    pub fn history(&self, db: &Db, conn: &Connection, pool: &Pool) -> Result<Arc<Vec<Progress>>> {
-        self.histories.get_or_compute(pool.id, db.revision(conn)?, || {
+    pub fn history(&self, conn: &Connection, pool: &Pool) -> Result<Arc<Vec<Progress>>> {
+        self.histories.get_or_compute(pool.id, self.revisions.current(conn)?, || {
             let (players, finished, answers) = scores(conn, pool)?;
             Ok(domain::history(&players, &finished, &answers))
         })

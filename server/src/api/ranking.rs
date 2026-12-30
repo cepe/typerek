@@ -62,7 +62,7 @@ async fn show(
         Vec::from(Strategy::ALL.map(|strategy| VirtualPlayer::new(strategy, &finished)));
     virtual_players.sort_by_key(|player| (Reverse(player.points), player.username));
     Ok(Json(Ranking {
-        entries: app.rankings.standings(&app.db, &conn, &pool)?,
+        entries: app.rankings.standings(&conn, &pool)?,
         rewarded_positions: pool.rewarded_positions,
         perfect_score: finished.iter().map(Match::max_payout).sum(),
         virtual_players,
@@ -82,8 +82,8 @@ struct FinishedMatch {
     id: i64,
     team_a: String,
     team_b: String,
-    result_a: Option<i64>,
-    result_b: Option<i64>,
+    result_a: Option<u32>,
+    result_b: Option<u32>,
     start: DateTime<Utc>,
 }
 
@@ -93,8 +93,8 @@ impl From<Match> for FinishedMatch {
             id: game.id,
             team_a: game.team_a,
             team_b: game.team_b,
-            result_a: game.result_a,
-            result_b: game.result_b,
+            result_a: game.score.map(|score| score.a),
+            result_b: game.score.map(|score| score.b),
             start: game.start,
         }
     }
@@ -107,7 +107,7 @@ async fn history(
 ) -> ApiResult<Json<History>> {
     let conn = app.db.lock();
     let finished = matches::finished(&conn, pool.tournament_id)?;
-    let series = app.rankings.history(&app.db, &conn, &pool)?;
+    let series = app.rankings.history(&conn, &pool)?;
     Ok(Json(History { matches: finished.into_iter().map(Into::into).collect(), series }))
 }
 
