@@ -33,7 +33,8 @@ const queryClient = new QueryClient({
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      {/* In a transition, signing out would remember the page for whoever signs in next. */}
+      <BrowserRouter useTransitions={false}>
         <AuthProvider>
           <SettingsProvider>
             <App />
