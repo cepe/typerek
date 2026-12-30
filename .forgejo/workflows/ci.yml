@@ -1,5 +1,13 @@
-# Checks every push and builds the binary that a server runs.
-on: [push]
+# Checks every push and builds the binary that a server runs. Started by hand on main, it also
+# sends the binary to the server, which switches to it and goes back if it does not stay up.
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: typerek-${{ github.ref }}
+  # A push to another branch replaces the run before it. A deploy is never cut off.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
@@ -7,7 +15,9 @@ jobs:
     env:
       RUST_VERSION: 1.96.1
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Install Rust and musl
         run: |
           apt-get update
@@ -26,9 +36,34 @@ jobs:
         working-directory: frontend
       - run: scripts/build-release.sh
       - run: scripts/smoke-test.sh dist/typerek
-      - uses: forgejo/upload-artifact@v4
+      - uses: forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4, which is 4.3.1 patched for Forgejo
         if: github.ref == 'refs/heads/main'
         with:
           name: typerek
           path: dist/typerek
           retention-days: 7
+
+  # Started by hand (Run workflow), because a new version may migrate the database. A job of its
+  # own, without any dependencies, because it holds the deploy key.
+  deploy:
+    needs: [check]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: docker
+    steps:
+      - uses: forgejo/download-artifact@1314311ddb542af343a82d478ac786ceada4143a # v5
+        with:
+          name: typerek
+      - env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          VERSION: ${{ github.sha }}-${{ github.run_number }}.${{ github.run_attempt }}
+          # Settings of the repository: user@address, and the line for known_hosts.
+          TARGET: ${{ vars.DEPLOY_TARGET }}
+          HOST_KEY: ${{ vars.DEPLOY_HOST_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$KEY" > key
+          printf '%s\n' "$HOST_KEY" > known_hosts
+          sum=$(sha256sum typerek | cut -d' ' -f1)
+          ssh -i key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 \
+            -o ServerAliveInterval=15 -o UserKnownHostsFile="$PWD/known_hosts" \
+            "$TARGET" "$VERSION $sum" < typerek
