@@ -4,7 +4,6 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use tokio::net::TcpListener;
-use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 use tracing_subscriber::EnvFilter;
 use typerek::app::{App, AppState};
@@ -82,12 +81,24 @@ async fn serve(app: AppState) -> Result<()> {
 }
 
 async fn shutdown() {
-    let mut terminate = signal(SignalKind::terminate()).expect("cannot listen for SIGTERM");
     tokio::select! {
-        _ = terminate.recv() => {}
+        () = terminated() => {}
         _ = tokio::signal::ctrl_c() => {}
     }
     tracing::info!("shutting down");
+}
+
+#[cfg(unix)]
+async fn terminated() {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    signal(SignalKind::terminate()).expect("cannot listen for SIGTERM").recv().await;
+}
+
+/// Windows has no SIGTERM; Ctrl+C stops the server there.
+#[cfg(not(unix))]
+async fn terminated() {
+    std::future::pending::<()>().await;
 }
 
 fn import(manifest: &Path) -> Result<()> {
