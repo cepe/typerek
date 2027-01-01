@@ -1,11 +1,11 @@
-FROM node:22-alpine AS frontend
+FROM node:24-alpine AS frontend
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM rust:1-alpine AS backend
+FROM rust:1.96.1-alpine AS backend
 RUN apk add --no-cache build-base cmake
 WORKDIR /server
 COPY server/ ./
