@@ -4,7 +4,7 @@ use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Result, Row, ToSql, params};
 use serde::{Deserialize, Serialize};
 
-use super::{Timestamp, participations, pool_invitations, roles};
+use super::{Timestamp, participations, roles};
 use crate::domain::User;
 
 /// What one account took over from another. Everything is listed by id.
@@ -14,10 +14,6 @@ pub struct Takeover {
     participations: Vec<i64>,
     /// Participations without bets, dropped because the other account is in the same pool.
     dropped: Vec<Dropped>,
-    /// Pools the account was invited to.
-    invitations: Vec<i64>,
-    /// Invitations dropped because they had no use any more.
-    needless_invitations: Vec<NeedlessInvitation>,
     /// Pools it could invite to.
     inviter: Vec<i64>,
     /// Tournaments whose matches it could manage.
@@ -39,13 +35,6 @@ struct Dropped {
     of_kept: bool,
     /// Whether the participation that stayed was marked as settled only because of this one.
     fin_passed_on: bool,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct NeedlessInvitation {
-    pool_id: i64,
-    /// Whether it belonged to the account that was kept.
-    of_kept: bool,
 }
 
 impl ToSql for Takeover {
@@ -117,16 +106,9 @@ pub fn take_over(conn: &Connection, kept: i64, removed: i64) -> Result<Takeover>
     let dropped = drop_duplicates(conn, kept, removed)?;
     let participations =
         ids(conn, "UPDATE participations SET user_id = ?1 WHERE user_id = ?2 RETURNING id", both)?;
-    let needless_invitations = drop_needless_invitations(conn, kept, removed)?;
     let takeover = Takeover {
         participations,
         dropped,
-        needless_invitations,
-        invitations: ids(
-            conn,
-            "UPDATE pool_invitations SET user_id = ?1 WHERE user_id = ?2 RETURNING pool_id",
-            both,
-        )?,
         inviter: ids(
             conn,
             "SELECT pool_id FROM inviters WHERE user_id = ?2 AND pool_id NOT IN
@@ -178,10 +160,6 @@ pub fn give_back(conn: &Connection, kept: i64, restored: i64, takeover: &Takeove
         &takeover.participations,
     )?;
     each(
-        "UPDATE pool_invitations SET user_id = ?2 WHERE user_id = ?1 AND pool_id = ?3",
-        &takeover.invitations,
-    )?;
-    each(
         "UPDATE users SET invited_by_id = ?2 WHERE id = ?3 AND (invited_by_id = ?1 OR id = ?1)",
         &takeover.invitees,
     )?;
@@ -197,10 +175,10 @@ pub fn give_back(conn: &Connection, kept: i64, restored: i64, takeover: &Takeove
     }
     for dropped in &takeover.dropped {
         let (owner, other) = if dropped.of_kept { (kept, restored) } else { (restored, kept) };
-        // Earlier merges may refer to it, so it gets its id back.
+        // Earlier merges may refer to it, so it gets its id back. The pool may be gone.
         conn.prepare_cached(
             "INSERT INTO participations (id, pool_id, user_id, username, fin)
-             VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+             SELECT ?1, id, ?3, ?4, ?5 FROM pools WHERE id = ?2 ON CONFLICT DO NOTHING",
         )?
         .execute(params![
             dropped.id,
@@ -212,10 +190,6 @@ pub fn give_back(conn: &Connection, kept: i64, restored: i64, takeover: &Takeove
         if dropped.fin_passed_on {
             participations::set_fin(conn, dropped.pool_id, other, false)?;
         }
-    }
-    for invitation in &takeover.needless_invitations {
-        let owner = if invitation.of_kept { kept } else { restored };
-        pool_invitations::create(conn, invitation.pool_id, owner)?;
     }
     conn.prepare_cached(
         "UPDATE users SET invited_by_id = (SELECT id FROM users WHERE id = ?2) WHERE id = ?1",
@@ -254,31 +228,6 @@ fn drop_duplicates(conn: &Connection, kept: i64, removed: i64) -> Result<Vec<Dro
         conn.execute("UPDATE participations SET fin = ?2 WHERE id = ?1", params![stays, fin])?;
     }
     Ok(duplicates.into_iter().map(|(_, _, dropped)| dropped).collect())
-}
-
-/// Drops the invitations to pools in which `kept`, who has the participations of both by
-/// now, takes part, and one of each two to the same pool.
-fn drop_needless_invitations(
-    conn: &Connection,
-    kept: i64,
-    removed: i64,
-) -> Result<Vec<NeedlessInvitation>> {
-    let of_kept = ids(
-        conn,
-        "DELETE FROM pool_invitations WHERE user_id = ?1 AND pool_id IN
-             (SELECT pool_id FROM participations WHERE user_id = ?1) RETURNING pool_id",
-        [kept],
-    )?;
-    let of_removed = ids(
-        conn,
-        "DELETE FROM pool_invitations WHERE user_id = ?2 AND pool_id IN
-             (SELECT pool_id FROM participations WHERE user_id = ?1
-              UNION SELECT pool_id FROM pool_invitations WHERE user_id = ?1) RETURNING pool_id",
-        [kept, removed],
-    )?;
-    let needless = |of_kept| move |pool_id| NeedlessInvitation { pool_id, of_kept };
-    let of_removed = of_removed.into_iter().map(needless(false));
-    Ok(of_kept.into_iter().map(needless(true)).chain(of_removed).collect())
 }
 
 fn ids<const N: usize>(conn: &Connection, sql: &str, params: [i64; N]) -> Result<Vec<i64>> {

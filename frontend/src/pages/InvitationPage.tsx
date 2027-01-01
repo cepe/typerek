@@ -6,7 +6,6 @@ import { useAuth } from '@/auth/AuthContext'
 import Alert from '@/components/Alert'
 import { Loading } from '@/components/Status'
 import type { AuthResult } from '@/api/types'
-import { poolTitle } from '@/lib/pool'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 
 // Validate the token, then set the password.
@@ -42,7 +41,7 @@ export default function InvitationPage() {
         password_confirmation: confirmation,
       })
       applyAuth(result)
-      navigate(data.pool ? `/pools/${data.pool.id}/matches` : '/', { replace: true })
+      navigate('/', { replace: true })
     } catch (err) {
       setError(apiErrorMessage(err, 'Nie udało się ustawić hasła'))
     } finally {
@@ -62,12 +61,6 @@ export default function InvitationPage() {
           <h2 className="text-center">Ustaw hasło</h2>
           <p className="mb-6 mt-1 text-center text-muted">
             Cześć <span className="font-semibold text-ink">{data.username}</span>!
-            {data.pool && (
-              <>
-                {' '}
-                Zaproszenie do: <span className="font-semibold text-ink">{poolTitle(data.pool)}</span>
-              </>
-            )}
           </p>
           <div className="space-y-4">
             <div>

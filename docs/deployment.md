@@ -129,12 +129,11 @@ nginx does with these settings and Caddy by default. The server counts wrong pas
 address: after 20 it refuses to sign anyone in from there, for up to 10 minutes.
 
 Sign in, add the new tournament under *Turnieje* and its matches under *Mecze*. Then
-invite people under *Zaproszenia*: everyone from a past edition at once, or one by one.
-Those who can sign in will see the invitation in the app, so tell them about it under
+add its players under *Gracze*: everyone from a past edition at once, or one by one. They
+take part right away, so those who can sign in just need to hear about it, under
 *Powiadomienia* or elsewhere. The others need a link, which works for 72 hours: *Pokaż
 wszystkie linki* lists them all. Each sets one person's password, so send them privately.
-Until they join, players get no reminders. The leagues of past editions need no
-invitations: whoever placed bets in one belongs to it.
+Anyone who turns out not to play can be removed as long as they have no bets.
 
 ## Push notifications
 

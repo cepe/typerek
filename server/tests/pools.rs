@@ -5,7 +5,6 @@ mod common;
 use axum::http::{Method, StatusCode};
 use common::{Game, TestApp};
 use serde_json::json;
-use typerek::store::pool_invitations;
 
 #[tokio::test]
 async fn every_pool_has_its_own_matches_bets_and_ranking() {
@@ -16,12 +15,13 @@ async fn every_pool_has_its_own_matches_bets_and_ranking() {
     let next = app.pool("World Cup 2030", None);
     let upcoming = app.game(&Game::upcoming());
 
-    // Bob does not know about the new one until he is invited.
+    // Bob does not know about the new one until he is added to it.
     let bet = format!("/api/v1/matches/{upcoming}/bet?pool={}", next.id);
     let place_bet = || app.send(Method::PUT, &bet, &bob, json!({ "result": "tie" }));
     assert_eq!(app.get("/api/v1/matches", &bob).await.json["finished"][0]["id"], old);
     assert_eq!(place_bet().await.status, StatusCode::NOT_FOUND);
-    pool_invitations::create(&app.state.db.lock(), next.id, bob.id).unwrap();
+    // Bets are for participants, also for those who can see the league anyway.
+    typerek::store::roles::set_inviter(&app.state.db.lock(), next.id, bob.id, true).unwrap();
 
     // Without a pool requests are about the newest one.
     let list = app.get("/api/v1/matches", &bob).await.json;
@@ -55,11 +55,8 @@ async fn every_pool_has_its_own_matches_bets_and_ranking() {
     }
     app.state.db.lock().execute("DELETE FROM users WHERE id = ?", [admin.id]).unwrap();
 
-    // Bets are for participants.
-    let refused = place_bet().await;
-    assert_eq!(refused.json["error"]["message"], "Najpierw trzeba dołączyć do ligi.");
-    let join = format!("/api/v1/pools/{}/join", next.id);
-    assert_eq!(app.send(Method::POST, join, &bob, json!(null)).await.json["joined"], true);
+    assert_eq!(place_bet().await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    app.join(&next, &bob);
     assert_eq!(place_bet().await.status, StatusCode::OK);
     let ranking = app.get("/api/v1/ranking", &bob).await.json;
     assert_eq!(ranking["entries"].as_array().unwrap().len(), 1);
@@ -99,7 +96,7 @@ async fn admins_add_and_edit_pools() {
         created.json,
         json!({
             "id": 2, "tournament": "World Cup 2030", "name": null, "rewarded_positions": 4,
-            "players": 0, "matches": 0, "finished_matches": 0, "joined": false, "invited": false, "open": true,
+            "players": 0, "matches": 0, "finished_matches": 0, "joined": false, "open": true, "has_bets": false,
             "can_invite": true, "can_manage_matches": true, "podium": [],
         })
     );
@@ -205,4 +202,35 @@ async fn rankings_follow_every_change_they_depend_on() {
     assert_eq!(top().await.2, 3);
     app.send(Method::DELETE, format!("/api/v1/users/{}", bob.id), &admin, json!(null)).await;
     assert_eq!(top().await.2, 2);
+}
+
+#[tokio::test]
+async fn only_a_league_without_bets_can_be_deleted() {
+    let app = TestApp::new();
+    let (admin, amy) = (app.admin(), app.user("amy"));
+    let delete =
+        |id: i64, by| app.send(Method::DELETE, format!("/api/v1/pools/{id}"), by, json!(null));
+    app.answer(app.game(&Game::upcoming()), &amy, "tie");
+    let friends = app.pool("Euro 2028", Some("friends"));
+    app.join(&friends, &amy);
+    let test = app.pool("Test", None);
+    app.join(&test, &amy);
+    app.game(&Game::upcoming());
+
+    assert_eq!(delete(test.id, &amy).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(delete(999, &admin).await.status, StatusCode::NOT_FOUND);
+    let refused = delete(1, &admin).await;
+    assert_eq!(
+        refused.json["error"]["message"],
+        "Nie można usunąć turnieju, w którym ktoś już typował."
+    );
+    // The matches stay for as long as another league has them.
+    for (id, tournaments, matches) in [(friends.id, 2, 2), (test.id, 1, 1)] {
+        assert_eq!(delete(id, &admin).await.status, StatusCode::NO_CONTENT);
+        assert_eq!(app.query("SELECT count(*) FROM tournaments"), tournaments);
+        assert_eq!(app.query("SELECT count(*) FROM matches"), matches);
+    }
+    assert_eq!(app.query("SELECT count(*) FROM participations WHERE pool_id <> 1"), 0);
+    assert_eq!(app.query("SELECT count(*) FROM answers"), 1);
+    assert_eq!(app.get("/api/v1/pools", &admin).await.json[0]["has_bets"], true);
 }

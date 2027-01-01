@@ -29,7 +29,7 @@ fn player_count(app: &TestApp, pool: i64) -> i64 {
 }
 
 #[tokio::test]
-async fn an_invitation_leads_to_its_own_league() {
+async fn a_new_person_is_added_to_the_league_on_the_page() {
     let app = TestApp::new();
     let admin = app.admin();
     // Newer than the one people are invited to.
@@ -46,7 +46,7 @@ async fn an_invitation_leads_to_its_own_league() {
     let reset = app.send(Method::POST, path, &admin, Value::Null).await;
     let path = format!("/api/v1/invitations/{}", reset.json["token"].as_str().unwrap());
     let info = app.request(Method::GET, path, None, None).await;
-    assert_eq!(info.json, json!({ "username": "newbie", "pool": null }));
+    assert_eq!(info.json, json!({ "username": "newbie" }));
     accept(&app, &reset.json).await;
     assert_eq!(player_count(&app, friends.id), 0);
 }
@@ -58,17 +58,15 @@ async fn inviters_run_only_their_own_league() {
     let friends = app.pool("Euro 2028", Some("friends"));
     grant(&app, &admin, &amy, friends.id, json!({ "inviter": true })).await;
     let former = users::invite(&app.state.db.lock(), "former", None).unwrap();
-    // Those who run a league can join it without an invitation.
-    let join = format!("/api/v1/pools/{}/join", friends.id);
-    assert_eq!(app.send(Method::POST, join, &amy, Value::Null).await.status, StatusCode::OK);
+    app.join(&friends, &amy);
 
     let body = json!({ "username": "newbie", "fin": true, "from": 1 });
     let requests = [
         (Method::GET, "/api/v1/users".to_owned()),
         (Method::POST, "/api/v1/users".to_owned()),
-        (Method::POST, "/api/v1/users/invite-players".to_owned()),
-        (Method::POST, format!("/api/v1/users/{}/invitation", bob.id)),
-        (Method::DELETE, format!("/api/v1/users/{}/invitation", bob.id)),
+        (Method::POST, "/api/v1/users/add-players".to_owned()),
+        (Method::PUT, format!("/api/v1/users/{}/participation", bob.id)),
+        (Method::DELETE, format!("/api/v1/users/{}/participation", bob.id)),
         (Method::PATCH, format!("/api/v1/users/{}/fin", amy.id)),
         (Method::POST, format!("/api/v1/users/{}/resend-invitation", former.id)),
     ];
@@ -78,8 +76,8 @@ async fn inviters_run_only_their_own_league() {
         assert_eq!(send(1).await.status, StatusCode::FORBIDDEN, "{path}");
         assert!(send(friends.id).await.status.is_success(), "{path}");
     }
-    // Only amy, as nobody else has accepted yet.
-    assert_eq!(player_count(&app, friends.id), 1);
+    // Amy, the new person and the admin, who came from the other league. Bob was removed.
+    assert_eq!(player_count(&app, friends.id), 3);
 
     let pools = app.get("/api/v1/pools", &amy).await.json;
     let rights = |pool: &Value| (pool["can_invite"].clone(), pool["can_manage_matches"].clone());
@@ -95,6 +93,7 @@ async fn inviters_run_only_their_own_league() {
         (Method::PUT, format!("{user}/roles"), json!({ "inviter": true })),
         (Method::PUT, format!("/api/v1/users/{}/roles", amy.id), json!({ "scorekeeper": true })),
         (Method::POST, "/api/v1/pools".to_owned(), pool),
+        (Method::DELETE, format!("/api/v1/pools/{}", friends.id), Value::Null),
         (Method::POST, "/api/v1/matches".to_owned(), match_),
     ] {
         let refused = app.send(method, &path, &amy, body).await;

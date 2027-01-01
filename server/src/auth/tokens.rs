@@ -26,9 +26,6 @@ struct Claims {
     /// Fingerprint of the password the user had when the token was issued: setting a new
     /// one invalidates their sessions and invitations.
     pwd: Option<String>,
-    /// The pool an invitation is for.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pool: Option<i64>,
     exp: i64,
 }
 
@@ -41,7 +38,7 @@ impl Tokens {
     }
 
     pub fn issue_access(&self, user: &User, now: DateTime<Utc>) -> Result<String> {
-        self.access.issue(user, None, now + ACCESS_TTL)
+        self.access.issue(user, now + ACCESS_TTL)
     }
 
     /// Finds the signed-in user, provided their session is still valid.
@@ -55,27 +52,21 @@ impl Tokens {
 
     /// Invitations travel as a URL path segment, where dots would make the link look
     /// like a file, so they are swapped for tildes.
-    pub fn issue_invitation(
-        &self,
-        user: &User,
-        pool_id: Option<i64>,
-        now: DateTime<Utc>,
-    ) -> Result<String> {
-        Ok(self.invitation.issue(user, pool_id, now + INVITATION_TTL)?.replace('.', "~"))
+    pub fn issue_invitation(&self, user: &User, now: DateTime<Utc>) -> Result<String> {
+        Ok(self.invitation.issue(user, now + INVITATION_TTL)?.replace('.', "~"))
     }
 
-    /// Finds the invited user and the id of the pool they are invited to, provided the
-    /// invitation is still valid for them. One from before the account was created, or
-    /// brought back, is not.
+    /// Finds the invited user, provided the invitation is still valid for them. One from
+    /// before the account was created, or brought back, is not.
     pub fn verify_invitation<E>(
         &self,
         token: &str,
         find_user: impl FnOnce(i64) -> std::result::Result<Option<User>, E>,
-    ) -> std::result::Result<Option<(User, Option<i64>)>, E> {
+    ) -> std::result::Result<Option<User>, E> {
         let invited = self.invitation.verify(&token.replace('~', "."), find_user)?;
         Ok(invited
             .filter(|(user, claims)| claims.exp >= (user.created_at + INVITATION_TTL).timestamp())
-            .map(|(user, claims)| (user, claims.pool)))
+            .map(|(user, _)| user))
     }
 }
 
@@ -87,11 +78,10 @@ impl Key {
         })
     }
 
-    fn issue(&self, user: &User, pool: Option<i64>, expires_at: DateTime<Utc>) -> Result<String> {
+    fn issue(&self, user: &User, expires_at: DateTime<Utc>) -> Result<String> {
         let claims = Claims {
             sub: user.id,
             pwd: password_fingerprint(user).map(str::to_owned),
-            pool,
             exp: expires_at.timestamp(),
         };
         encode(&Header::default(), &claims, &self.encoding)
@@ -163,7 +153,7 @@ mod tests {
     #[test]
     fn token_kinds_are_not_interchangeable() {
         let tokens = tokens_signed_with("secret");
-        let invitation = tokens.issue_invitation(&user(None), None, Utc::now()).unwrap();
+        let invitation = tokens.issue_invitation(&user(None), Utc::now()).unwrap();
         let access = tokens.issue_access(&user(None), Utc::now()).unwrap();
         assert!(!signs_in(&tokens, &invitation.replace('~', "."), user(None)));
         assert!(!accepts(&tokens, &access, user(None)));
@@ -173,7 +163,7 @@ mod tests {
     fn invitations_from_before_the_account_was_brought_back_are_void() {
         let tokens = tokens_signed_with("secret");
         let hours_ago = |hours| Utc::now() - TimeDelta::hours(hours);
-        let invitation = tokens.issue_invitation(&user(None), None, hours_ago(2)).unwrap();
+        let invitation = tokens.issue_invitation(&user(None), hours_ago(2)).unwrap();
         assert!(accepts(&tokens, &invitation, user(None)));
         let brought_back = User { created_at: hours_ago(1), ..user(None) };
         assert!(!accepts(&tokens, &invitation, brought_back));
@@ -182,7 +172,7 @@ mod tests {
     #[test]
     fn setting_a_password_invalidates_older_tokens() {
         let tokens = tokens_signed_with("secret");
-        let invitation = tokens.issue_invitation(&user(None), None, Utc::now()).unwrap();
+        let invitation = tokens.issue_invitation(&user(None), Utc::now()).unwrap();
         assert!(!invitation.contains('.'));
         assert!(accepts(&tokens, &invitation, user(None)));
         let digest = bcrypt::hash("secret123", 4).unwrap();

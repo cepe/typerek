@@ -43,6 +43,24 @@ pub fn join(conn: &Connection, pool_id: i64, user_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Adds everyone from another pool who does not take part yet. Returns how many there were.
+pub fn join_players_of(conn: &Connection, pool_id: i64, other_id: i64) -> Result<usize> {
+    conn.prepare_cached(
+        "INSERT INTO participations (pool_id, user_id, username)
+         SELECT ?1, users.id, users.username
+         FROM participations JOIN users ON users.id = user_id WHERE pool_id = ?2
+         ON CONFLICT DO NOTHING",
+    )?
+    .execute([pool_id, other_id])
+}
+
+/// Removes the user from the pool, along with any bets.
+pub fn delete(conn: &Connection, pool_id: i64, user_id: i64) -> Result<()> {
+    conn.prepare_cached("DELETE FROM participations WHERE pool_id = ? AND user_id = ?")?
+        .execute([pool_id, user_id])?;
+    Ok(())
+}
+
 pub fn set_fin(conn: &Connection, pool_id: i64, user_id: i64, fin: bool) -> Result<()> {
     conn.prepare_cached("UPDATE participations SET fin = ?3 WHERE pool_id = ?1 AND user_id = ?2")?
         .execute(params![pool_id, user_id, fin])?;

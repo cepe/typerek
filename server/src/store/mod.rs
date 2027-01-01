@@ -5,7 +5,6 @@ pub mod matches;
 pub mod merges;
 pub mod outbox;
 pub mod participations;
-pub mod pool_invitations;
 pub mod pools;
 pub mod reminders;
 pub mod roles;
@@ -28,6 +27,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/002_roles.sql"),
     include_str!("../../migrations/003_pool_invitations.sql"),
     include_str!("../../migrations/004_account_merges.sql"),
+    include_str!("../../migrations/005_direct_membership.sql"),
 ];
 
 /// The application's single database connection. Requests hold it for about a
@@ -173,6 +173,35 @@ mod tests {
         assert_eq!(count(&conn), 1);
         assert!(migrate(&mut conn, &[first, rebuild, break_reference]).is_err());
         assert!(conn.prepare("SELECT 1 FROM a").unwrap().exists([]).unwrap());
+    }
+
+    #[test]
+    fn those_who_had_not_answered_an_invitation_take_part() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, &MIGRATIONS[..4]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO users (id, username, created_at, updated_at)
+             VALUES (1, 'amy', '', ''), (2, 'bob', '', '');
+             INSERT INTO tournaments (id, name) VALUES (1, 'over'), (2, 'on'), (3, 'empty');
+             INSERT INTO pools (id, tournament_id) VALUES (1, 1), (2, 2), (3, 3);
+             INSERT INTO matches (tournament_id, team_a, team_b, start, created_at, updated_at)
+             VALUES (1, 'A', 'B', '2020-01-01 00:00:00.000000', '', ''),
+                    (2, 'A', 'B', '2020-01-01 00:00:00.000000', '', ''),
+                    (2, 'A', 'B', '2999-01-01 00:00:00.000000', '', '');
+             INSERT INTO participations (pool_id, user_id, username, fin) VALUES (2, 2, 'b', 1);
+             INSERT INTO pool_invitations VALUES (1, 1), (2, 1), (2, 2), (3, 1);",
+        )
+        .unwrap();
+        migrate(&mut conn, MIGRATIONS).unwrap();
+        let players: Vec<(i64, String, bool)> = conn
+            .prepare("SELECT pool_id, username, fin FROM participations ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let amy = |pool| (pool, "amy".to_owned(), false);
+        assert_eq!(players, [(2, "b".to_owned(), true), amy(2), amy(3)]);
     }
 
     fn in_new_directory(test: impl FnOnce(&Path)) {

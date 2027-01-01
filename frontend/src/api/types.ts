@@ -69,10 +69,10 @@ export interface Pool extends PoolRef {
   finished_matches: number
   // Whether the viewer takes part.
   joined: boolean
-  // Whether the viewer has an invitation to answer.
-  invited: boolean
-  // Whether people can still be invited and join: until a week after the last match so far.
+  // Whether players can still be added and removed: until a week after the last match so far.
   open: boolean
+  // Whether anyone has placed a bet, after which the pool cannot be deleted.
+  has_bets: boolean
   // What the viewer may do here; administrators may do everything.
   can_invite: boolean
   can_manage_matches: boolean
@@ -142,9 +142,9 @@ export interface User {
   active: boolean
   // Whether they have settled up; null if they don't take part in the tournament.
   fin: boolean | null
-  // Whether they have an invitation to the pool to answer.
-  invited: boolean
-  // Roles given to them: inviting to the pool, managing the matches of its tournament.
+  // Whether they have placed a bet in the pool, and so cannot be removed from it.
+  has_bets: boolean
+  // Roles given to them: adding players to the pool, managing the matches of its tournament.
   inviter: boolean
   scorekeeper: boolean
   invited_by: string | null
@@ -243,19 +243,15 @@ export interface VirtualPlayerProfile {
 
 export interface InvitationInfo {
   username: string
-  // What they are invited to; null for a password reset.
-  pool: PoolRef | null
 }
 
 export interface InvitationCreated {
   user: User
-  // What they join by setting the password, if anything.
-  pool: PoolRef | null
   token: string
   url: string
 }
 
-// A link for someone who was invited to a pool but has no password yet.
+// A link for a player who has no password yet.
 export interface InvitationLink {
   user: { id: number; username: string }
   url: string

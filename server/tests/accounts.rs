@@ -69,7 +69,6 @@ async fn an_invitation_can_be_accepted_once() {
     let path = format!("/api/v1/invitations/{token}");
     let info = app.request(Method::GET, &path, None, None).await;
     assert_eq!(info.json["username"], "newbie");
-    assert_eq!(info.json["pool"]["tournament"], "Euro 2028");
 
     let accept = |password: &str, confirmation: &str| {
         let body = json!({ "password": password, "password_confirmation": confirmation });
@@ -117,9 +116,9 @@ async fn only_admins_manage_users() {
         (Method::GET, "/api/v1/users".to_owned()),
         (Method::POST, "/api/v1/users".to_owned()),
         (Method::PATCH, format!("{user}/fin")),
-        (Method::POST, format!("{user}/invitation")),
-        (Method::DELETE, format!("{user}/invitation")),
-        (Method::POST, "/api/v1/users/invite-players".to_owned()),
+        (Method::PUT, format!("{user}/participation")),
+        (Method::DELETE, format!("{user}/participation")),
+        (Method::POST, "/api/v1/users/add-players".to_owned()),
         (Method::POST, "/api/v1/users/invitation-links".to_owned()),
         (Method::PUT, format!("{user}/roles")),
         (Method::POST, format!("{user}/resend-invitation")),
@@ -252,19 +251,13 @@ async fn nobody_is_added_to_a_tournament_that_is_over() {
     let app = TestApp::new();
     let admin = app.admin();
     let game = app.game(&Game::finished((1, 0)));
-    let accept = async |username: &str| {
-        let invited =
-            app.send(Method::POST, "/api/v1/users", &admin, json!({ "username": username })).await;
-        let path = format!("/api/v1/invitations/{}", invited.json["token"].as_str().unwrap());
-        let info = app.request(Method::GET, &path, None, None).await.json;
-        let body = json!({ "password": PASSWORD });
-        let accepted = app.request(Method::POST, path + "/accept", None, Some(body)).await;
-        assert_eq!(accepted.status, StatusCode::OK);
-        info["pool"]["id"].clone()
+    let invite = async |username: &str| {
+        let body = json!({ "username": username });
+        app.send(Method::POST, "/api/v1/users", &admin, body).await.json["user"]["fin"].clone()
     };
     let pool = async || app.get("/api/v1/pools", &admin).await.json[0].clone();
 
-    assert_eq!(accept("on time").await, 1);
+    assert_eq!(invite("on time").await, false);
     assert_eq!((&pool().await["players"], &pool().await["open"]), (&json!(2), &json!(true)));
 
     let long_ago = Timestamp(Utc::now() - TimeDelta::days(30));
@@ -273,7 +266,7 @@ async fn nobody_is_added_to_a_tournament_that_is_over() {
         .lock()
         .execute("UPDATE matches SET start = ?2 WHERE id = ?1", params![game, long_ago])
         .unwrap();
-    assert_eq!(accept("late").await, Value::Null);
+    assert_eq!(invite("late").await, Value::Null);
     assert_eq!((&pool().await["players"], &pool().await["open"]), (&json!(2), &json!(false)));
 }
 

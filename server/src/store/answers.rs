@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Result, Row, ToSql, params};
 
@@ -56,6 +58,21 @@ pub fn find(
     conn.prepare_cached(&format!("{SELECT} WHERE pool_id = ? AND match_id = ? AND user_id = ?"))?
         .query_row([pool_id, match_id, user_id], from_row)
         .optional()
+}
+
+/// The users who have placed a bet in the pool.
+pub fn bettors(conn: &Connection, pool_id: i64) -> Result<HashSet<i64>> {
+    conn.prepare_cached(
+        "SELECT user_id FROM participations
+         WHERE pool_id = ? AND id IN (SELECT participation_id FROM answers)",
+    )?
+    .query_map([pool_id], |row| row.get(0))?
+    .collect()
+}
+
+/// Whether anyone has placed a bet in the pool.
+pub fn any_in_pool(conn: &Connection, pool_id: i64) -> Result<bool> {
+    conn.prepare_cached(&format!("{SELECT} WHERE pool_id = ?"))?.exists([pool_id])
 }
 
 /// Whether the user has placed a bet in any pool.

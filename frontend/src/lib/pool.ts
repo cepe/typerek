@@ -4,7 +4,7 @@ import { usePools } from '@/api/hooks'
 import type { Pool, PoolRef } from '@/api/types'
 
 // The pages of a pool (a group of players competing in one tournament) live under
-// /pools/:poolId. Elsewhere, links and requests are about the default pool.
+// /pools/:poolId. Elsewhere, links and requests are about the one opened last.
 export interface PoolScope {
   // In-app path of a page of the pool.
   path: (to: string) => string
@@ -22,23 +22,47 @@ export function poolScope(poolId: string | undefined): PoolScope {
   }
 }
 
-// The pools the viewer takes part in or is invited to. The API returns also those that they
-// help to run; administrators get all.
-export function poolsOfViewer(pools: Pool[]): Pool[] {
-  return pools.filter(({ joined, invited }) => joined || invited)
+// The newest pool the viewer plays in, or simply the newest one if there is none. The API
+// returns also those that they help to run; administrators get all.
+export function defaultPool(pools: Pool[]): Pool | undefined {
+  return pools.find(({ joined }) => joined) ?? pools[0]
 }
 
-// The newest pool of the viewer, or simply the newest one if they have none. Being invited to
-// another league of a tournament does not hide the one they play in.
-export function defaultPool(pools: Pool[]): Pool | undefined {
-  const own = poolsOfViewer(pools)
-  return own.find(({ joined, tournament }) => joined && tournament === own[0].tournament) ?? own[0] ?? pools[0]
+// What was opened last, as "pool:default", with the ids of the pool and of the default one at
+// that time. Once there is a newer default, such as the next tournament, it takes over.
+const STORAGE_KEY = 'typerek.pool'
+
+function lastOpened(): string[] {
+  try {
+    return localStorage.getItem(STORAGE_KEY)?.split(':') ?? []
+  } catch {
+    return []
+  }
+}
+
+// Keeps the pool in scope on the pages that are not about any. Opening a page of the pool that
+// is remembered already does not count as choosing it again, `chosen` by the viewer does.
+export function rememberPool(pools: Pool[], id: number, chosen = false) {
+  if (!chosen && lastOpened()[0] === String(id)) return
+  try {
+    localStorage.setItem(STORAGE_KEY, `${id}:${defaultPool(pools)?.id}`)
+  } catch {
+    // Best effort; without it the default pool is used.
+  }
+}
+
+// The pool to show where the address does not name one.
+export function initialPool(pools: Pool[]): Pool | undefined {
+  const fallback = defaultPool(pools)
+  const [id, knownDefault] = lastOpened()
+  const last = knownDefault === String(fallback?.id) ? pools.find((pool) => String(pool.id) === id) : undefined
+  return last ?? fallback
 }
 
 function useScopedPool(): { poolId: string | undefined; pool: Pool | undefined } {
   const chosenId = useMatch('/pools/:poolId/*')?.params.poolId
   const { data: pools = [] } = usePools()
-  const pool = chosenId === undefined ? defaultPool(pools) : pools.find(({ id }) => String(id) === chosenId)
+  const pool = chosenId === undefined ? initialPool(pools) : pools.find(({ id }) => String(id) === chosenId)
   return { poolId: chosenId ?? pool?.id.toString(), pool }
 }
 

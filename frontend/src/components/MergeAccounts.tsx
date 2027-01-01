@@ -156,7 +156,7 @@ export default function MergeAccounts({ user }: { user: Account }) {
       )}
       {undo.isSuccess && (
         <Alert kind="notice" onClose={() => undo.reset()}>
-          {undo.data.username} jest znów osobnym kontem. Link do ustawienia hasła wygenerujesz w zakładce Zaproszenia. Jeśli miało role, nadaj je ponownie, gdy będzie miało hasło.
+          {undo.data.username} jest znów osobnym kontem. Link do ustawienia hasła wygenerujesz na stronie Użytkownicy. Jeśli miało role, nadaj je ponownie, gdy będzie miało hasło.
         </Alert>
       )}
       <div className="flex flex-wrap items-center gap-3">

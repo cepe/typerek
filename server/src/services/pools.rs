@@ -4,7 +4,7 @@ use rusqlite::Connection;
 
 use super::{Error, Result};
 use crate::domain::{Pool, User};
-use crate::store::{participations, pools, roles, users};
+use crate::store::{answers, participations, pools, roles, users};
 
 /// What an administrator decides about a pool.
 pub struct PoolDetails {
@@ -50,6 +50,18 @@ pub fn update(conn: &mut Connection, id: i64, details: PoolDetails) -> Result<Po
     pools::update(&tx, &pool)?;
     tx.commit()?;
     Ok(pool)
+}
+
+/// Deletes a pool in which nobody has placed a bet, and the tournament with its last pool.
+pub fn delete(conn: &mut Connection, id: i64) -> Result<()> {
+    let tx = conn.transaction()?;
+    let pool = pools::find(&tx, id)?.ok_or(Error::NotFound)?;
+    if answers::any_in_pool(&tx, id)? {
+        return Err(Error::PoolHasBets);
+    }
+    pools::delete(&tx, &pool)?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// Roles to give to a user (`true`) or take away (`false`).

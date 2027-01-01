@@ -15,11 +15,10 @@ fn from_row(row: &Row<'_>) -> Result<Pool> {
     })
 }
 
-/// Whether user ?1 may know about a pool: they take part, are invited or help to run it. For
+/// Whether user ?1 may know about a pool: they take part or help to run it. For
 /// administrators, marked by ?2, that is always so.
 const VISIBLE: &str = "(?2
     OR pools.id IN (SELECT pool_id FROM participations WHERE user_id = ?1)
-    OR pools.id IN (SELECT pool_id FROM pool_invitations WHERE user_id = ?1)
     OR pools.id IN (SELECT pool_id FROM inviters WHERE user_id = ?1)
     OR pools.tournament_id IN (SELECT tournament_id FROM scorekeepers WHERE user_id = ?1))";
 
@@ -87,5 +86,19 @@ pub fn update(conn: &Connection, pool: &Pool) -> Result<()> {
         .execute(params![pool.tournament_id, pool.tournament])?;
     conn.prepare_cached("UPDATE pools SET name = ?2, rewarded_positions = ?3 WHERE id = ?1")?
         .execute(params![pool.id, pool.name, pool.rewarded_positions])?;
+    Ok(())
+}
+
+/// Deletes a pool without bets, along with its participants. The tournament and its matches
+/// go with its last pool.
+pub fn delete(conn: &Connection, pool: &Pool) -> Result<()> {
+    conn.prepare_cached("DELETE FROM participations WHERE pool_id = ?")?.execute([pool.id])?;
+    conn.prepare_cached("DELETE FROM pools WHERE id = ?")?.execute([pool.id])?;
+    if of_tournament(conn, pool.tournament_id)?.is_empty() {
+        conn.prepare_cached("DELETE FROM matches WHERE tournament_id = ?")?
+            .execute([pool.tournament_id])?;
+        conn.prepare_cached("DELETE FROM tournaments WHERE id = ?")?
+            .execute([pool.tournament_id])?;
+    }
     Ok(())
 }

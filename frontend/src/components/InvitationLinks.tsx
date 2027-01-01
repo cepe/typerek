@@ -4,7 +4,7 @@ import type { InvitationLink, User } from '@/api/types'
 
 const ALL = 'all'
 
-// Links for all those invited to the pool in scope who cannot sign in yet. Each one sets the
+// Links for all players of the pool in scope who cannot sign in yet. Each one sets the
 // password of one person, so they are meant to be sent one by one. `users` are those who need
 // one now, and `onError` gets null when a new attempt starts.
 export default function InvitationLinks({ users, onError }: { users: User[]; onError: (error: unknown) => void }) {
@@ -12,7 +12,7 @@ export default function InvitationLinks({ users, onError }: { users: User[]; onE
   // What has been copied so far, to keep track of whom the link was sent to.
   const [copied, setCopied] = useState<ReadonlySet<number | typeof ALL>>(new Set())
 
-  // Leaves out those who have set a password or whose invitation was taken back since.
+  // Leaves out those who have set a password or were removed from the pool since.
   const shown = links.data?.filter(({ user }) => users.some(({ id }) => id === user.id)) ?? []
   const missing = links.isSuccess ? users.length - shown.length : 0
 
@@ -35,7 +35,7 @@ export default function InvitationLinks({ users, onError }: { users: User[]; onE
   return (
     <section className="card card-body mb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">Zaproszeni do ligi, którzy nie mają jeszcze hasła: {users.length}</p>
+        <p className="text-sm text-muted">Gracze, którzy nie mają jeszcze hasła: {users.length}</p>
         <button type="button" className="btn btn-outline btn-sm" disabled={links.isPending} onClick={onGenerate}>
           <i className="fas fa-link" aria-hidden="true" /> Pokaż wszystkie linki
         </button>

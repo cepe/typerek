@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Pool } from '@/api/types'
-import { defaultPool, poolScope, poolsOfViewer, poolTitle } from './pool'
+import { defaultPool, initialPool, poolScope, poolTitle, rememberPool } from './pool'
 
 describe('poolScope', () => {
   it('names the pool in links, requests and query keys', () => {
@@ -11,29 +11,40 @@ describe('poolScope', () => {
   })
 })
 
-const pool = (id: number, tournament: string, state?: 'joined' | 'invited') =>
-  ({ id, tournament, joined: state === 'joined', invited: state === 'invited' }) as Pool
+const pool = (id: number, joined = false) => ({ id, joined }) as Pool
 
-describe('poolsOfViewer', () => {
-  it('has those the viewer plays in or is invited to', () => {
-    const pools = [pool(3, 'Euro 2028', 'invited'), pool(2, 'World Cup 2026'), pool(1, 'Euro 2024', 'joined')]
-    expect(poolsOfViewer(pools).map(({ id }) => id)).toEqual([3, 1])
+describe('defaultPool', () => {
+  it('is the newest pool the viewer plays in, or else the newest of all', () => {
+    expect(defaultPool([pool(3), pool(2, true), pool(1, true)])?.id).toBe(2)
+    expect(defaultPool([pool(2), pool(1)])?.id).toBe(2)
+    expect(defaultPool([])).toBeUndefined()
   })
 })
 
-describe('defaultPool', () => {
-  it('is the newest pool of the viewer', () => {
-    expect(defaultPool([pool(2, 'Euro 2028', 'invited'), pool(1, 'Euro 2024', 'joined')])?.id).toBe(2)
-    expect(defaultPool([pool(2, 'Euro 2028'), pool(1, 'Euro 2024', 'joined')])?.id).toBe(1)
+describe('initialPool', () => {
+  const stored = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+  })
+  afterEach(() => stored.clear())
+  const pools = [pool(2, true), pool(1, true)]
+  const withNext = [pool(3, true), ...pools]
+
+  it('is the one opened last, as long as the viewer can see it', () => {
+    expect(initialPool(pools)?.id).toBe(2)
+    rememberPool(pools, 1)
+    expect(initialPool(pools)?.id).toBe(1)
+    expect(initialPool([pool(2, true)])?.id).toBe(2)
   })
 
-  it('stays with the league the viewer plays in when they are invited to another one', () => {
-    expect(defaultPool([pool(2, 'Euro 2028', 'invited'), pool(1, 'Euro 2028', 'joined')])?.id).toBe(1)
-  })
-
-  it('is the newest of all when none concerns the viewer', () => {
-    expect(defaultPool([pool(2, 'Euro 2028'), pool(1, 'Euro 2024')])?.id).toBe(2)
-    expect(defaultPool([])).toBeUndefined()
+  it('gives way to a newer tournament, unless the viewer chooses the old one again', () => {
+    rememberPool(pools, 2)
+    // A page of the old one is still open.
+    rememberPool(withNext, 2)
+    expect(initialPool(withNext)?.id).toBe(3)
+    rememberPool(withNext, 2, true)
+    expect(initialPool(withNext)?.id).toBe(2)
   })
 })
 

@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useParams } from 'react-router-dom'
 import ProtectedRoute from '@/auth/ProtectedRoute'
 import LoginPage from '@/pages/LoginPage'
 import InvitationPage from '@/pages/InvitationPage'
@@ -14,12 +14,18 @@ import TournamentsPage from '@/pages/TournamentsPage'
 import PlayerPage from '@/pages/PlayerPage'
 import MatchNewPage from '@/pages/MatchNewPage'
 import MatchesBatchPage from '@/pages/MatchesBatchPage'
-import UsersPage, { NewestPoolUsers } from '@/pages/UsersPage'
+import PlayersPage from '@/pages/PlayersPage'
+import UsersPage from '@/pages/UsersPage'
 import UserProfilePage from '@/pages/UserProfilePage'
 import PoolGate, { DefaultPool } from '@/components/PoolGate'
 import PwaReloadPrompt from '@/components/PwaReloadPrompt'
 import { useWebMcp } from '@/webmcp/useWebMcp'
 import { usePushSync } from '@/lib/usePushSubscription'
+
+// Starts anew in another pool, without what was typed or shown for the previous one.
+function PoolPlayers() {
+  return <PlayersPage key={useParams().poolId} />
+}
 
 export default function App() {
   useWebMcp()
@@ -45,7 +51,7 @@ export default function App() {
             <Route path="matches/:id/edit" element={<MatchEditPage />} />
             <Route path="ranking" element={<RankingPage />} />
             <Route path="ranking/virtual/:key" element={<VirtualPlayerPage />} />
-            <Route path="users" element={<UsersPage />} />
+            <Route path="users" element={<PoolPlayers />} />
             <Route path="users/:id" element={<UserProfilePage />} />
           </Route>
           <Route element={<PoolGate />}>
@@ -55,7 +61,7 @@ export default function App() {
           </Route>
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/admin/push" element={<AdminPushPage />} />
-          <Route path="/users" element={<NewestPoolUsers />} />
+          <Route path="/users" element={<UsersPage />} />
           <Route path="/players/:id" element={<PlayerPage />} />
           <Route path="/tournaments" element={<TournamentsPage />} />
         </Route>

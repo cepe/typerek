@@ -7,7 +7,7 @@ use chrono::{TimeDelta, Utc};
 use common::{Game, Response, TestApp};
 use serde_json::json;
 use typerek::domain::User;
-use typerek::store::{pool_invitations, roles, users};
+use typerek::store::{roles, users};
 
 async fn merge(app: &TestApp, admin: &User, kept: &User, removed: &User) -> Response {
     let path = format!("/api/v1/users/{}/merges", kept.id);
@@ -83,7 +83,6 @@ async fn name_comes_from_the_newest_edition_and_undo_restores_everything() {
     let next = app.pool("Mundial 2034", None);
     {
         let conn = app.state.db.lock();
-        pool_invitations::create(&conn, next.id, removed.id).unwrap();
         roles::set_inviter(&conn, next.id, removed.id, true).unwrap();
         roles::set_scorekeeper(&conn, next.tournament_id, removed.id, true).unwrap();
         conn.execute("UPDATE users SET invited_by_id = ? WHERE id = ?", [removed.id, kept.id])
@@ -95,7 +94,6 @@ async fn name_comes_from_the_newest_edition_and_undo_restores_everything() {
     assert_eq!(app.reload(kept.id).invited_by_id, None);
     {
         let conn = app.state.db.lock();
-        assert!(pool_invitations::exists(&conn, next.id, kept.id).unwrap());
         assert!(roles::inviters(&conn, next.id).unwrap().contains(&kept.id));
         assert!(roles::scorekeepers(&conn, next.tournament_id).unwrap().contains(&kept.id));
     }
@@ -107,8 +105,6 @@ async fn name_comes_from_the_newest_edition_and_undo_restores_everything() {
     assert_eq!(app.reload(kept.id).invited_by_id, Some(restored.id));
     {
         let conn = app.state.db.lock();
-        assert!(pool_invitations::exists(&conn, next.id, restored.id).unwrap());
-        assert!(!pool_invitations::exists(&conn, next.id, kept.id).unwrap());
         // Whoever gets hold of the invitation would get the roles too.
         assert!(roles::inviters(&conn, next.id).unwrap().is_empty());
         assert!(roles::scorekeepers(&conn, next.tournament_id).unwrap().is_empty());
@@ -201,26 +197,15 @@ async fn only_administrators_merge_and_their_accounts_stay() {
 }
 
 #[tokio::test]
-async fn undo_brings_back_invitations_that_the_merge_made_needless() {
+async fn a_merge_can_be_undone_after_its_league_is_deleted() {
     let app = TestApp::new();
     let admin = app.admin();
-    let played_by_a = app.pool("Mundial 2030", None);
-    let a = app.user("a");
-    let played_by_b = app.pool("Euro 2032", None);
-    let b = app.user("b");
-    let both = app.pool("Mundial 2034", None);
-    let invitations =
-        [(played_by_b.id, a.id), (played_by_a.id, b.id), (both.id, a.id), (both.id, b.id)];
-    for (pool, user) in invitations {
-        pool_invitations::create(&app.state.db.lock(), pool, user).unwrap();
-    }
-
+    let (a, b) = (app.user("a"), app.user("b"));
     assert_eq!(merge(&app, &admin, &a, &b).await.status, StatusCode::OK);
-    assert_eq!(app.query("SELECT count(*) FROM pool_invitations"), 1);
+    let deleted = app.send(Method::DELETE, "/api/v1/pools/1", &admin, json!(null)).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
     assert_eq!(undo(&app, &admin, &a).await.json["id"], b.id);
-    for (pool, user) in invitations {
-        assert!(pool_invitations::exists(&app.state.db.lock(), pool, user).unwrap());
-    }
+    assert_eq!(app.query("SELECT count(*) FROM participations"), 0);
 }
 
 #[tokio::test]
@@ -261,7 +246,7 @@ async fn invitation_used_before_the_merge_stays_void_after_undo() {
     let (a, b) = (app.user("a"), invited(&app, "b"));
     app.state.db.lock().execute("UPDATE users SET created_at = '2026-01-01 00:00:00'", []).unwrap();
     let hour_ago = Utc::now() - TimeDelta::hours(1);
-    let token = app.state.tokens.issue_invitation(&b, None, hour_ago).unwrap();
+    let token = app.state.tokens.issue_invitation(&b, hour_ago).unwrap();
     let path = format!("/api/v1/invitations/{token}");
     assert_eq!(app.request(Method::GET, &path, None, None).await.status, StatusCode::OK);
     merge(&app, &admin, &a, &b).await;

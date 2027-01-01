@@ -19,27 +19,28 @@ docker compose run --rm -e TYPEREK_ADMIN_USERNAME=admin -e TYPEREK_ADMIN_PASSWOR
 docker compose up -d        # http://localhost:8000
 ```
 
-Sign in, add a tournament under *Turnieje*, its matches under *Mecze* and invite the players
-under *Zaproszenia*. There are two kinds of invitations:
+Sign in, add a tournament under *Turnieje* and its matches under *Mecze*. The list next
+to the name of the app says which tournament the pages are about and switches to another one.
 
-- **To Typerek**: a link with which a new person sets a password. It can lead right to a
-  league too.
-- **To a league**, a group of players in one tournament: people who have an account see it
-  after signing in, and join or decline. All players of another league, such as the previous
-  edition, can be invited at once.
+- **Użytkownicy** has all accounts. A new person gets a link with which they set a password.
+- **Gracze** has the players of one league, a group of players in a tournament. Add people who have
+  an account there, one by one or all players of another league at once, such as the previous
+  edition, and confirm that they have settled up.
+
+A player can be removed from a league, and a league deleted, only as long as they have no bets. The
+matches are deleted along with the last league of a tournament. A week after the last match the list
+of players is closed.
 
 The whole schedule can be added at once: *Mecze* → *Wiele meczów* takes a match in each line,
 with the start in Polish time, and shows them before adding. Pasting it again adds only what is
 missing, and asks about matches that may have been moved. The other tab edits the teams, times
 and odds of all matches to come, for instance once the pairs of the next round are known.
 
-Only administrators and those who invite to a league can join it without an invitation.
-Players see only the leagues they take part in, are invited to or help to run. Administrators
-see everything, and only they add tournaments, delete accounts and reset passwords. They can
-let others help:
+Players see only the leagues they take part in or help to run. Administrators see everything, and
+only they add and delete tournaments, delete accounts and reset passwords. They can let others help:
 
-- **Zaprasza**, for one league: invites people and confirms that they have settled up. Give it
-  to people you trust: they can get a link for any account that has no password yet.
+- **Zaprasza**, for one league: adds and removes its players, and confirms that they have settled
+  up. Give it to people you trust: they can get a link for any account that has no password yet.
 - **Mecze i wyniki**, for a whole tournament, as its leagues share the matches: adds, edits
   and deletes matches, and enters the results.
 

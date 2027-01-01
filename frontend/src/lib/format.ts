@@ -85,3 +85,8 @@ export function groupByDay<T extends { start: string }>(items: T[]): Array<{ sta
   }
   return Array.from(groups.values())
 }
+
+// Whether a name contains what was typed, whatever the case.
+export function matchesName(name: string, search: string): boolean {
+  return name.toLocaleLowerCase('pl').includes(search.trim().toLocaleLowerCase('pl'))
+}

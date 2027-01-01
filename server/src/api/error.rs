@@ -117,10 +117,10 @@ impl From<services::Error> for ApiError {
             Error::BetLocked => refused("Typ jest zablokowany."),
             Error::NoBet => refused("Najpierw zatypuj mecz."),
             Error::NotActivated => refused("Gracz musi najpierw ustawić hasło."),
-            Error::NotInPool => refused("Najpierw trzeba dołączyć do ligi."),
-            Error::NotInvited => refused("Do tej ligi wchodzi się tylko z zaproszenia."),
+            Error::NotInPool => refused("Typować i płacić mogą tylko gracze tej ligi."),
             Error::PoolOver => refused("Ten turniej już się skończył."),
             Error::UserHasBets => refused("Nie można usunąć gracza, który ma typy."),
+            Error::PoolHasBets => refused("Nie można usunąć turnieju, w którym ktoś już typował."),
             Error::SameAccount => refused("Wybierz dwa różne konta."),
             Error::BothAdmins => refused("Nie można połączyć dwóch kont administratorów."),
             Error::PlayedTogether(pool) => Self::Unprocessable(format!(

@@ -32,8 +32,6 @@ pub enum Error {
     UsernameTaken,
     #[error("the user does not take part in the pool")]
     NotInPool,
-    #[error("the user has not been invited to the pool")]
-    NotInvited,
     #[error("the tournament is over")]
     PoolOver,
     #[error("the pool already exists")]
@@ -42,6 +40,8 @@ pub enum Error {
     NotActivated,
     #[error("the user has placed bets")]
     UserHasBets,
+    #[error("bets have been placed in the pool")]
+    PoolHasBets,
     #[error("an account cannot be merged with itself")]
     SameAccount,
     #[error("both accounts belong to administrators")]

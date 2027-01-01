@@ -3,7 +3,7 @@
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::{get, post, put};
+use axum::routing::{get, put};
 use chrono::Utc;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,7 @@ use super::{ApiError, ApiResult};
 use crate::app::{App, AppState};
 use crate::domain::{Player, Points, Pool, Standing, User, open_to_newcomers};
 use crate::services::{self, membership, pools::PoolDetails};
-use crate::store::{matches, participations, pool_invitations, pools, roles, users};
+use crate::store::{answers, matches, participations, pools, roles, users};
 
 pub const TOURNAMENT: Field = Field { key: "tournament", label: "Turniej" };
 const NAME: Field = Field { key: "name", label: "Nazwa ligi" };
@@ -23,9 +23,7 @@ const PODIUM: usize = 3;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/pools", get(list).post(create))
-        .route("/pools/{id}", put(update))
-        .route("/pools/{id}/join", post(join))
-        .route("/pools/{id}/decline", post(decline))
+        .route("/pools/{id}", put(update).delete(delete))
         .route("/users/{id}/career", get(career))
 }
 
@@ -38,11 +36,11 @@ pub struct PoolSummary {
     finished_matches: usize,
     /// Whether the viewer takes part.
     joined: bool,
-    /// Whether the viewer has an invitation to answer.
-    invited: bool,
-    /// Whether new players can still join.
+    /// Whether players can still be added and removed.
     open: bool,
-    /// Whether the viewer may invite people and confirm that they have settled up.
+    /// Whether anyone has placed a bet, after which the pool cannot be deleted.
+    has_bets: bool,
+    /// Whether the viewer may add and remove players and confirm that they have settled up.
     can_invite: bool,
     /// Whether the viewer may manage the matches and their results.
     can_manage_matches: bool,
@@ -63,7 +61,7 @@ impl PoolSummary {
             .filter(|standing| finished_matches > 0 && standing.position <= PODIUM)
             .cloned()
             .collect();
-        let invited = open && pool_invitations::exists(conn, pool.id, viewer.id)?;
+        let has_bets = answers::any_in_pool(conn, pool.id)?;
         let can_invite = membership::may_invite(conn, &pool, viewer)?;
         let can_manage_matches =
             viewer.admin || roles::scorekeepers(conn, pool.tournament_id)?.contains(&viewer.id);
@@ -73,8 +71,8 @@ impl PoolSummary {
             matches: matches.len(),
             finished_matches,
             joined,
-            invited,
             open,
+            has_bets,
             can_invite,
             can_manage_matches,
             podium,
@@ -144,31 +142,8 @@ async fn update(
     Ok(Json(PoolSummary::load(&app, &conn, pool, &viewer)?))
 }
 
-fn visible_pool(conn: &Connection, viewer: &User, id: i64) -> ApiResult<Pool> {
-    let mut visible = pools::visible_to(conn, viewer)?.into_iter();
-    visible.find(|pool| pool.id == id).ok_or(ApiError::NotFound)
-}
-
-/// Accepts an invitation.
-async fn join(
-    State(app): State<AppState>,
-    CurrentUser(viewer): CurrentUser,
-    Id(id): Id,
-) -> ApiResult<Json<PoolSummary>> {
-    let mut conn = app.db.lock();
-    let pool = visible_pool(&conn, &viewer, id)?;
-    membership::join(&mut conn, &pool, &viewer, Utc::now())?;
-    Ok(Json(PoolSummary::load(&app, &conn, pool, &viewer)?))
-}
-
-async fn decline(
-    State(app): State<AppState>,
-    CurrentUser(viewer): CurrentUser,
-    Id(id): Id,
-) -> ApiResult<StatusCode> {
-    let conn = app.db.lock();
-    let pool = visible_pool(&conn, &viewer, id)?;
-    membership::decline(&conn, &pool, &viewer)?;
+async fn delete(State(app): State<AppState>, _: Admin, Id(id): Id) -> ApiResult<StatusCode> {
+    services::pools::delete(&mut app.db.lock(), id)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

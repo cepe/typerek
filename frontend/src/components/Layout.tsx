@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
-import { Link, NavLink, useMatch, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/auth/AuthContext'
-import { usePools, useRanking } from '@/api/hooks'
-import PoolInvitation from '@/components/PoolInvitation'
+import { useRanking } from '@/api/hooks'
+import PoolSwitcher from '@/components/PoolSwitcher'
 import { pointsDisplay } from '@/lib/format'
 import { poolTitle, useCurrentPool, usePoolScope } from '@/lib/pool'
 
@@ -12,10 +12,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const { path } = usePoolScope()
-  const onUsersPage = useMatch('/pools/:poolId/users') !== null
   const pool = useCurrentPool()
-  const { data: pools } = usePools()
-  const canInvite = isAdmin || pools?.some((other) => other.can_invite)
   const { data: ranking } = useRanking()
   const standing = ranking?.entries.find((entry) => entry.user.id === user?.id)
 
@@ -25,9 +22,6 @@ export default function Layout({ children }: { children: ReactNode }) {
   }
 
   const linkClass = ({ isActive }: { isActive: boolean }) => `nav-link${isActive ? ' nav-link-active' : ''}`
-
-  // Those who help to run a league have more in the menu, which leaves no room for these labels.
-  const labelClass = canInvite ? 'lg:hidden' : ''
 
   // Mobile bottom tab bar links: a column-stacked icon + label, brand-tinted when
   // active.
@@ -41,20 +35,12 @@ export default function Layout({ children }: { children: ReactNode }) {
     // footer or the last content row (plus the iOS home-indicator safe area).
     <div className="flex min-h-screen flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0">
       <header className="bg-header text-white shadow-sm">
-        <nav className="container-app flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 lg:flex-nowrap">
-          <div className="flex w-full items-center justify-between lg:w-auto lg:min-w-0">
-            <Link to="/" className="flex min-w-0 items-center gap-2 text-white hover:text-white">
-              <i className="fas fa-futbol text-lg" aria-hidden="true" />
-              {/* Under the name of the app, as next to it a long one would push the menu out of the row. */}
-              <span className="min-w-0 leading-tight">
-                <span className="block text-lg font-bold leading-tight">Typerek</span>
-                {pool && (
-                  <span className="block truncate text-xs opacity-80 lg:max-w-44" title={poolTitle(pool)}>
-                    {poolTitle(pool)}
-                  </span>
-                )}
-              </span>
+        <nav className="container-app flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 lg:flex-nowrap">
+          <div className="flex w-full items-center justify-between gap-3 lg:w-auto lg:min-w-0">
+            <Link to="/" aria-label="Typerek" className="flex items-center gap-2 text-lg font-bold text-white hover:text-white">
+              <i className="fas fa-futbol" aria-hidden="true" /> <span className="hidden sm:inline">Typerek</span>
             </Link>
+            <PoolSwitcher />
             <button
               type="button"
               onClick={() => setOpen((value) => !value)}
@@ -68,12 +54,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <div
             className={`${open ? '' : 'hidden'} w-full lg:flex lg:w-auto lg:flex-1 lg:items-center lg:justify-between`}
           >
-            <ul className="flex flex-col gap-1 lg:flex-row lg:items-center" onClick={() => setOpen(false)}>
-              <li>
-                <NavLink to="/info" className={linkClass}>
-                  <i className="fas fa-info-circle" aria-hidden="true" /> Informacje
-                </NavLink>
-              </li>
+            <ul className="flex flex-col gap-1 lg:flex-row lg:items-center lg:gap-0" onClick={() => setOpen(false)}>
               <li>
                 <NavLink to={path('/matches')} className={linkClass}>
                   <i className="fas fa-futbol" aria-hidden="true" /> Mecze
@@ -89,13 +70,20 @@ export default function Layout({ children }: { children: ReactNode }) {
                   <i className="fas fa-layer-group" aria-hidden="true" /> Turnieje
                 </NavLink>
               </li>
-              {/* The tools for running a league are icon-only on the desktop row (label + tooltip), so they
-                  don't overflow the menu; the mobile dropdown still shows their labels. */}
-              {canInvite && (
+              {pool?.can_invite && (
                 <li>
-                  <NavLink to="/users" className={linkClass({ isActive: onUsersPage })} title="Zaproszenia">
-                    <i className="far fa-envelope" aria-hidden="true" />
-                    <span className="lg:hidden">Zaproszenia</span>
+                  <NavLink to={path('/users')} end className={linkClass}>
+                    <i className="fas fa-user-check" aria-hidden="true" /> Gracze
+                  </NavLink>
+                </li>
+              )}
+              {/* The less used pages are icon-only on the desktop row (label + tooltip), to leave room for the
+                  tournament; the mobile dropdown still shows their labels. */}
+              {isAdmin && (
+                <li>
+                  <NavLink to="/users" end className={linkClass} title="Użytkownicy">
+                    <i className="fas fa-users" aria-hidden="true" />
+                    <span className="lg:hidden">Użytkownicy</span>
                   </NavLink>
                 </li>
               )}
@@ -109,8 +97,8 @@ export default function Layout({ children }: { children: ReactNode }) {
               )}
             </ul>
 
-            <div className="mt-2 flex items-center gap-1 border-t border-white/20 pt-2 lg:mt-0 lg:border-0 lg:pt-0">
-              <div className="min-w-0 px-3 text-sm leading-tight text-white/90">
+            <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-white/20 pt-2 lg:mt-0 lg:flex-nowrap lg:gap-0 lg:border-0 lg:pt-0">
+              <div className="min-w-0 px-3 text-sm lg:px-2 leading-tight text-white/90">
                 <div className="truncate font-semibold lg:max-w-36" title={user?.username}>
                   <i className="fas fa-user" aria-hidden="true" /> {user?.username}
                 </div>
@@ -120,11 +108,14 @@ export default function Layout({ children }: { children: ReactNode }) {
                   </Link>
                 )}
               </div>
+              <NavLink to="/info" className={linkClass} title="Informacje" onClick={() => setOpen(false)}>
+                <i className="fas fa-info-circle" aria-hidden="true" /> <span className="lg:hidden">Informacje</span>
+              </NavLink>
               <NavLink to="/settings" className={linkClass} title="Ustawienia" onClick={() => setOpen(false)}>
-                <i className="fas fa-cog" aria-hidden="true" /> <span className={labelClass}>Ustawienia</span>
+                <i className="fas fa-cog" aria-hidden="true" /> <span className="lg:hidden">Ustawienia</span>
               </NavLink>
               <button type="button" onClick={handleSignOut} className="nav-link" title="Wyloguj">
-                <i className="fas fa-right-from-bracket" aria-hidden="true" /> <span className={labelClass}>Wyloguj</span>
+                <i className="fas fa-right-from-bracket" aria-hidden="true" /> <span className="lg:hidden">Wyloguj</span>
               </button>
             </div>
           </div>
@@ -132,9 +123,6 @@ export default function Layout({ children }: { children: ReactNode }) {
       </header>
 
       <main className="container-app flex-1 py-6">
-        {pools?.filter(({ invited }) => invited).map((invitedTo) => (
-          <PoolInvitation key={invitedTo.id} pool={invitedTo} />
-        ))}
         {children}
       </main>
 

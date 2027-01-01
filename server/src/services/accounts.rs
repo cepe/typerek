@@ -1,14 +1,15 @@
 //! User accounts, from the invitation to the removal.
 
-use chrono::{DateTime, Utc};
+use std::collections::HashSet;
+
 use rusqlite::Connection;
 
-use super::{Error, Result, membership};
+use super::{Error, Result};
 use crate::auth::Tokens;
 use crate::domain::{Pool, Settings, User, Username};
-use crate::store::{answers, participations, pool_invitations, pools, users};
+use crate::store::{answers, participations, users};
 
-/// Adds a user who still has to set a password, and invites them to the pool, if given.
+/// Adds a user who still has to set a password, and adds them to the pool, if given.
 pub fn invite(
     conn: &mut Connection,
     username: &Username,
@@ -21,66 +22,38 @@ pub fn invite(
     }
     let user = users::invite(&tx, username.as_str(), Some(invited_by.id))?;
     if let Some(pool) = pool {
-        pool_invitations::create(&tx, pool.id, user.id)?;
+        participations::join(&tx, pool.id, user.id)?;
     }
     tx.commit()?;
     Ok(user)
 }
 
-/// The users who were invited to the pool but have no password to sign in with, in
-/// alphabetical order.
-pub fn invited_without_password(conn: &Connection, pool: &Pool) -> rusqlite::Result<Vec<User>> {
-    let invited = pool_invitations::of_pool(conn, pool.id)?;
+/// The participants who have no password to sign in with, in alphabetical order.
+pub fn players_without_password(conn: &Connection, pool: &Pool) -> rusqlite::Result<Vec<User>> {
+    let players = participations::of_pool(conn, pool.id)?;
+    let players: HashSet<i64> = players.into_iter().map(|player| player.user_id).collect();
     let mut users = users::all(conn)?;
-    users.retain(|user| user.password_digest.is_none() && invited.contains(&user.id));
+    users.retain(|user| user.password_digest.is_none() && players.contains(&user.id));
     Ok(users)
 }
 
-/// Someone with a valid invitation.
-pub struct Invitee {
-    pub user: User,
-    /// The pool to join right away. Missing if the invitation is only to the platform, if the
-    /// one to the pool was taken back or the pool is over, and for active users, for whom it
-    /// is just a password reset.
-    pub pool: Option<Pool>,
-}
-
-/// Finds out who an invitation is for, and to what.
-pub fn invitee(
-    conn: &Connection,
-    tokens: &Tokens,
-    invitation: &str,
-    now: DateTime<Utc>,
-) -> Result<Invitee> {
-    let (user, pool_id) = tokens
+/// Finds out who an invitation is for. For active users it is a password reset.
+pub fn invitee(conn: &Connection, tokens: &Tokens, invitation: &str) -> Result<User> {
+    tokens
         .verify_invitation(invitation, |id| users::find(conn, id))?
-        .ok_or(Error::InvalidInvitation)?;
-    let pool_id = pool_id.filter(|_| !user.active);
-    let mut pool = pool_id.map(|id| pools::find(conn, id)).transpose()?.flatten();
-    if let Some(invited_to) = &pool
-        && !(pool_invitations::exists(conn, invited_to.id, user.id)?
-            && membership::is_open(conn, invited_to, now)?)
-    {
-        pool = None;
-    }
-    Ok(Invitee { user, pool })
+        .ok_or(Error::InvalidInvitation)
 }
 
-/// Sets the invited user's password and adds them to the pool they were invited to.
+/// Sets the invited user's password.
 pub fn accept_invitation(
     conn: &mut Connection,
     tokens: &Tokens,
     invitation: &str,
     password_digest: &str,
-    now: DateTime<Utc>,
 ) -> Result<User> {
     let tx = conn.transaction()?;
-    let Invitee { user, pool } = invitee(&tx, tokens, invitation, now)?;
+    let user = invitee(&tx, tokens, invitation)?;
     let user = users::activate(&tx, user.id, password_digest)?;
-    if let Some(pool) = pool {
-        pool_invitations::delete(&tx, pool.id, user.id)?;
-        participations::join(&tx, pool.id, user.id)?;
-    }
     tx.commit()?;
     Ok(user)
 }

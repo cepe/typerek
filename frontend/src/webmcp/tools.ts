@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import api, { ApiClientError, apiErrorMessage, getToken } from '@/api/client'
 import { poolsQuery, queryKeys } from '@/api/hooks'
 import type { BetType } from '@/api/types'
-import { defaultPool, poolScope } from '@/lib/pool'
+import { initialPool, poolScope } from '@/lib/pool'
 import type { ToolDescriptor, ToolResponse } from './types'
 
 // Tool handlers act as the signed-in user: they reuse the JWT the SPA keeps in
@@ -32,9 +32,9 @@ async function authed(fn: () => Promise<unknown>): Promise<ToolResponse> {
 }
 
 export function createTools(queryClient: QueryClient): ToolDescriptor[] {
-  // The tools are about the pool the app opens by default, whatever page is shown.
+  // The tools are about the pool opened last, whatever page is shown.
   const inPool = async (path: string) => {
-    const pool = defaultPool(await queryClient.fetchQuery(poolsQuery))
+    const pool = initialPool(await queryClient.fetchQuery(poolsQuery))
     return poolScope(pool?.id.toString()).api(path)
   }
   return [
