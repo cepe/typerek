@@ -121,13 +121,16 @@ function Accounts() {
             {found.map((user) => (
               <div key={user.id} className="account-row">
                 <div className="ur-user">
-                  <Link to={`/players/${user.id}`} className="block truncate font-semibold text-ink hover:text-brand">
+                  <Link
+                    to={`/players/${user.id}`}
+                    title={user.admin ? 'Admin' : undefined}
+                    className={`block truncate font-semibold hover:text-brand ${user.admin ? 'text-danger' : 'text-ink'}`}
+                  >
                     {user.username}
                   </Link>
                   {user.invited_by && <div className="truncate text-xs text-muted">zaproszony przez {user.invited_by}</div>}
                 </div>
-                <div className="ur-status flex gap-1">
-                  {user.admin && <span className="badge bg-surface text-muted">Admin</span>}
+                <div className="ur-status">
                   <StatusBadge user={user} />
                 </div>
                 {me?.id !== user.id && (

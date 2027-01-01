@@ -128,6 +128,7 @@ it('has all accounts for administrators, and invites to the platform only unless
   await open('/users', true)
   expect(actions('Player')).toEqual(['Hasło', 'Usuń'])
   expect(actions('Former')).toEqual(['Link', 'Usuń'])
+  expect(screen.getAllByTitle('Admin').map((link) => link.textContent)).toEqual(['Boss'])
   const invite = (username: string) => {
     fireEvent.change(screen.getByLabelText('Login nowej osoby'), { target: { value: username } })
     fireEvent.click(screen.getByText('Zaproś do Typerka'))
