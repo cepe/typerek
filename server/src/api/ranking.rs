@@ -1,4 +1,5 @@
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::Router;
@@ -11,13 +12,16 @@ use super::extract::{CurrentUser, InPool, Json};
 use super::matches::ProfileMatch;
 use super::{ApiError, ApiResult};
 use crate::app::AppState;
-use crate::domain::{Match, Points, Progress, Standing, Strategy};
+use crate::domain::{Bet, Match, Player, Points, Progress, Standing, Strategy};
+use crate::services::rankings;
+use crate::store::live_scores::{self, LiveScore};
 use crate::store::matches;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/ranking", get(show))
         .route("/ranking/history", get(history))
+        .route("/ranking/live", get(live))
         .route("/ranking/virtual_players/{key}", get(virtual_player))
 }
 
@@ -112,6 +116,82 @@ async fn history(
 }
 
 #[derive(Serialize)]
+pub struct LiveRanking {
+    matches: Vec<PlayedMatch>,
+    /// Best first, as the ranking will be if the matches end with their live scores.
+    entries: Vec<LiveEntry>,
+}
+
+#[derive(Serialize)]
+struct PlayedMatch {
+    id: i64,
+    team_a: String,
+    team_b: String,
+    start: DateTime<Utc>,
+    live: Option<LiveScore>,
+}
+
+#[derive(Serialize)]
+struct LiveEntry {
+    user: Player,
+    position: usize,
+    points: Points,
+    /// In the official ranking.
+    current_position: usize,
+    current_points: Points,
+    /// Aligned with the matches.
+    bets: Vec<LiveBet>,
+}
+
+#[derive(Serialize)]
+struct LiveBet {
+    result: Option<Bet>,
+    points: Points,
+}
+
+async fn live(
+    State(app): State<AppState>,
+    _: CurrentUser,
+    InPool(pool): InPool,
+) -> ApiResult<Json<LiveRanking>> {
+    let conn = app.db.lock();
+    let current: HashMap<i64, Standing> = app
+        .rankings
+        .standings(&conn, &pool)?
+        .iter()
+        .map(|standing| (standing.user.id, standing.clone()))
+        .collect();
+    let ranking = rankings::live(&conn, &pool, Utc::now())?;
+    let matches = ranking
+        .matches
+        .into_iter()
+        .map(|(game, live)| PlayedMatch {
+            id: game.id,
+            team_a: game.team_a,
+            team_b: game.team_b,
+            start: game.start,
+            live,
+        })
+        .collect();
+    let entries = ranking
+        .entries
+        .into_iter()
+        .filter_map(|rankings::LiveEntry { standing, bets }| {
+            let now = current.get(&standing.user.id)?;
+            Some(LiveEntry {
+                position: standing.position,
+                points: standing.points,
+                current_position: now.position,
+                current_points: now.points,
+                user: standing.user,
+                bets: bets.into_iter().map(|(result, points)| LiveBet { result, points }).collect(),
+            })
+        })
+        .collect();
+    Ok(Json(LiveRanking { matches, entries }))
+}
+
+#[derive(Serialize)]
 pub struct VirtualPlayerProfile {
     player: VirtualPlayer,
     started_matches: Vec<ProfileMatch>,
@@ -125,9 +205,15 @@ async fn virtual_player(
     Path(key): Path<String>,
 ) -> ApiResult<Json<VirtualPlayerProfile>> {
     let strategy: Strategy = key.parse().map_err(|_| ApiError::NotFound)?;
-    let matches = matches::of_tournament(&app.db.lock(), pool.tournament_id)?;
+    let (matches, live) = {
+        let conn = app.db.lock();
+        (
+            matches::of_tournament(&conn, pool.tournament_id)?,
+            live_scores::of_tournament(&conn, pool.tournament_id)?,
+        )
+    };
     Ok(Json(VirtualPlayerProfile {
         player: VirtualPlayer::new(strategy, &matches),
-        started_matches: ProfileMatch::list(matches, Utc::now(), |game| strategy.pick(game)),
+        started_matches: ProfileMatch::list(matches, Utc::now(), live, |game| strategy.pick(game)),
     }))
 }

@@ -163,6 +163,29 @@ export interface Match {
   my_answer: BetType | null
   // Whether the viewer locked their bet against accidental changes.
   my_locked: boolean
+  // The score so far of a match in progress; it counts for nothing.
+  live?: LiveScore | null
+}
+
+export interface LiveScore {
+  result_a: number
+  result_b: number
+  updated_at: string
+  updated_by: string | null
+}
+
+// The ranking as it will be if the matches in progress end with their live scores.
+export interface LiveRanking {
+  matches: { id: number; team_a: string; team_b: string; start: string; live: LiveScore | null }[]
+  entries: {
+    user: { id: number; username: string }
+    position: number
+    points: number
+    current_position: number
+    current_points: number
+    // Aligned with the matches.
+    bets: { result: BetType | null; points: number }[]
+  }[]
 }
 
 // How a match to add relates to those already there. The last two may be

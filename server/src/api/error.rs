@@ -114,6 +114,8 @@ impl From<services::Error> for ApiError {
             Error::NotFound => Self::NotFound,
             Error::InvalidInvitation => Self::InvalidInvitation,
             Error::MatchStarted => refused("Mecz już się rozpoczął."),
+            Error::MatchNotStarted => refused("Mecz jeszcze się nie rozpoczął."),
+            Error::MatchFinished => refused("Mecz ma już wynik końcowy."),
             Error::BetLocked => refused("Typ jest zablokowany."),
             Error::NoBet => refused("Najpierw zatypuj mecz."),
             Error::NotActivated => refused("Gracz musi najpierw ustawić hasło."),

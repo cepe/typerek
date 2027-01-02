@@ -1,6 +1,7 @@
 //! Persistence: SQLite setup and one module of queries per table.
 
 pub mod answers;
+pub mod live_scores;
 pub mod matches;
 pub mod merges;
 pub mod outbox;
@@ -28,6 +29,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/003_pool_invitations.sql"),
     include_str!("../../migrations/004_account_merges.sql"),
     include_str!("../../migrations/005_direct_membership.sql"),
+    include_str!("../../migrations/006_live_scores.sql"),
 ];
 
 /// The application's single database connection. Requests hold it for about a

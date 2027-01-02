@@ -18,10 +18,10 @@ use self::views::{MatchDetail, MatchView, alphabetical_standings};
 use super::extract::{CurrentUser, Id, InPool, Json, Scorekeeper};
 use super::{ApiError, ApiResult};
 use crate::app::{App, AppState};
-use crate::domain::{Answer, Bet, Match, Pool, User};
+use crate::domain::{Answer, Bet, Match, Pool, Score, User};
 use crate::services::schedule::Imported;
 use crate::services::{betting, schedule};
-use crate::store::{answers, matches};
+use crate::store::{answers, live_scores, matches};
 
 pub use self::views::ProfileMatch;
 
@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/matches/{id}", routing::get(get).put(update).patch(update).delete(delete))
         .route("/matches/{id}/bet", routing::put(place_bet))
+        .route("/matches/{id}/live", routing::put(set_live).delete(clear_live))
         .route("/matches/{id}/lock", routing::put(set_lock))
         .route("/bets", routing::get(list_bets))
 }
@@ -56,15 +57,17 @@ async fn list(
     let now = Utc::now();
     let mine: HashMap<i64, Answer> =
         answers::of_user(&conn, pool.id, user.id)?.into_iter().map(|a| (a.match_id, a)).collect();
-    let view = |game: Match| {
+    let mut live = live_scores::of_tournament(&conn, pool.tournament_id)?;
+    let mut view = |game: Match| {
         let answer = mine.get(&game.id);
-        MatchView::new(game, answer, now)
+        let score = live.remove(&game.id);
+        MatchView::new(game, answer, now).with_live(score)
     };
     let (finished, not_finished): (Vec<_>, Vec<_>) =
         matches::of_tournament(&conn, pool.tournament_id)?.into_iter().partition(Match::finished);
     Ok(Json(MatchList {
         // Upcoming matches soonest first, results latest first.
-        not_finished: not_finished.into_iter().map(view).collect(),
+        not_finished: not_finished.into_iter().map(&mut view).collect(),
         finished: finished.into_iter().rev().map(view).collect(),
     }))
 }
@@ -89,7 +92,8 @@ fn detail(
 ) -> rusqlite::Result<MatchDetail> {
     let answers = answers::of_match(conn, pool.id, game.id)?;
     let standings = alphabetical_standings(app, conn, pool)?;
-    Ok(MatchDetail::new(game, viewer, &answers, &standings, Utc::now()))
+    let live = live_scores::find(conn, game.id)?;
+    Ok(MatchDetail::new(game, viewer, &answers, &standings, Utc::now()).with_live(live))
 }
 
 async fn create(
@@ -169,6 +173,40 @@ async fn delete(
     Id(id): Id,
 ) -> ApiResult<StatusCode> {
     schedule::delete_match(&mut app.db.lock(), &pool, id, Utc::now())?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Far more than a team has ever scored.
+const MAX_GOALS: u32 = 99;
+
+/// The whole score rather than a goal to add, so that two people reporting it at once do not
+/// count one twice.
+#[derive(Deserialize)]
+pub struct LiveRequest {
+    result_a: u32,
+    result_b: u32,
+}
+
+async fn set_live(
+    State(app): State<AppState>,
+    Scorekeeper { user, pool }: Scorekeeper,
+    Id(id): Id,
+    Json(LiveRequest { result_a, result_b }): Json<LiveRequest>,
+) -> ApiResult<StatusCode> {
+    if result_a.max(result_b) > MAX_GOALS {
+        return Err(ApiError::Unprocessable(format!("Wynik nie może przekraczać {MAX_GOALS}.")));
+    }
+    let score = Some(Score { a: result_a, b: result_b });
+    schedule::set_live_score(&mut app.db.lock(), &pool, id, Utc::now(), user.id, score)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn clear_live(
+    State(app): State<AppState>,
+    Scorekeeper { user, pool }: Scorekeeper,
+    Id(id): Id,
+) -> ApiResult<StatusCode> {
+    schedule::set_live_score(&mut app.db.lock(), &pool, id, Utc::now(), user.id, None)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

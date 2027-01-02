@@ -229,3 +229,45 @@ The server reads the same settings, except those of Docker, and these:
 
 `GET /up` responds with 200 as long as the server can read its database, and with 503
 otherwise.
+
+## Demo data
+
+To try the app with everything in it, on a development machine:
+
+```bash
+(cd frontend && npm ci && npm run build)
+cd server
+cargo run --example demo     # writes demo.sqlite3, replacing it
+SECRET_KEY_BASE=demo DATABASE_PATH=demo.sqlite3 PUBLIC_DIR=../frontend/dist PORT=8100 cargo run
+```
+
+Then open <http://localhost:8100>. In PowerShell set the variables first, such as
+`$env:DATABASE_PATH = 'demo.sqlite3'`. Everyone's password is `demo-haslo-123`; never use
+this data on a server that others can reach.
+
+| Account | What it shows |
+|---|---|
+| `Ania-admin` | Administrator, with bet locking, favourites, virtual players and both strategies on |
+| `Bartek` | An ordinary player |
+| `Marta` | May add players to the league *Biuro* |
+| `Olek-wyniki` | May enter the results of the current tournament |
+| `Ola` | Has no password yet, for the link that sets one |
+| `Jakub` | Kuba's older username, for merging the two accounts |
+| `Piotr` | Played only in the past edition, to add to the current one |
+
+There are two tournaments: a finished *Euro (demo)* and the current *Mistrzostwa (demo)* with
+the leagues *Biuro* and *Rodzina*. The current one has:
+
+- finished matches, so there are rankings, histories and team statistics;
+- two matches in progress with a live score and one without;
+- two that started hours ago and still wait for the result, one of them with a live score;
+- matches open for bets: one that starts soon, with a locked bet of Ania's, one without bets
+  and one without odds.
+
+The times are relative to the moment of filling, so fill it again once the matches in progress
+have grown old; stop the server first. Push notifications need a [key](#push-notifications)
+and a browser that subscribes, so the data has none.
+
+The data is in [`server/demo/data.sql`](../server/demo/data.sql). A feature that needs new
+data should add it there and to the list above; `cargo test --test demo` fails when a new
+table stays empty.

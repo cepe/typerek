@@ -10,6 +10,12 @@ export function formattedScore(resultA: number | null, resultB: number | null): 
   return resultA != null && resultB != null ? `${resultA}:${resultB}` : '–:–'
 }
 
+// Long enough for extra time and penalties; a match still without a result by then is over,
+// and nobody has entered it.
+export function awaitsResult(start: string): boolean {
+  return Date.now() - new Date(start).getTime() > 3 * 60 * 60 * 1000
+}
+
 // 2 decimals with trailing zeros stripped (98.20 -> 98.2). Mirrors points_display.
 export function pointsDisplay(value: number): string {
   return parseFloat(value.toFixed(2)).toString()

@@ -1,8 +1,9 @@
-import { Fragment, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useMatches, useRanking } from '@/api/hooks'
+import { useLiveRanking, useMatches, useRanking } from '@/api/hooks'
 import { useAuth } from '@/auth/AuthContext'
 import PoolLink from '@/components/PoolLink'
+import LiveRankingTable from '@/components/LiveRankingTable'
 import { ErrorBox, Loading } from '@/components/Status'
 import RankingBumpChart from '@/components/RankingBumpChart'
 import RankingPointsChart from '@/components/RankingPointsChart'
@@ -75,16 +76,23 @@ type RankRow = RankingEntry & { virtualKey?: string; seed?: boolean; rule?: bool
 const SEED_ROW_ID = -1000
 const RULE_ROW_ID = -1001
 
-type View = 'table' | 'chart' | 'points'
+type View = 'table' | 'live' | 'chart' | 'points'
 
 function parseView(param: string | null): View {
   if (param === 'chart') return 'chart'
   if (param === 'points') return 'points'
+  if (param === 'live') return 'live'
   return 'table'
 }
 
 export default function RankingPage() {
-  const { data, isLoading } = useRanking()
+  const { data, isLoading, refetch } = useRanking()
+  const { data: liveRanking } = useLiveRanking()
+  // A match that ended while the page was open has changed the official table too.
+  const playing = liveRanking?.matches.map((match) => match.id).join()
+  useEffect(() => {
+    if (playing !== undefined) void refetch()
+  }, [playing, refetch])
   const { user } = useAuth()
   const { drzewkoMode, favoriteUserIds, toggleFavorite, virtualPlayers, setVirtualPlayers, seedStrategy, ruleStrategy } =
     useSettings()
@@ -115,7 +123,11 @@ export default function RankingPage() {
   // so a refresh or shared link keeps the same tab and ordering — same pattern as
   // MatchesPage (?status=finished). The defaults (table / points) are left off the URL.
   const [searchParams, setSearchParams] = useSearchParams()
-  const view = parseView(searchParams.get('view'))
+  const requested = parseView(searchParams.get('view'))
+  const inProgress = liveRanking?.matches.length ?? 0
+  const withScore = liveRanking?.matches.filter((match) => match.live).length ?? 0
+  // The live table is only there while a match has a live score.
+  const view = requested === 'live' && withScore === 0 ? 'table' : requested
   const sort = parseRankSort(searchParams.get('sort'))
   const updateParams = (next: { view?: View; sort?: RankSort }) => {
     const nextView = next.view ?? view
@@ -287,7 +299,7 @@ export default function RankingPage() {
         <button
           type="button"
           onClick={() => selectView('table')}
-          className={`tab${view === 'table' ? ' tab-active' : ''}`}
+          className={`tab${view === 'table' || view === 'live' ? ' tab-active' : ''}`}
         >
           Tabela
         </button>
@@ -307,8 +319,48 @@ export default function RankingPage() {
         </button>
       </div>
 
-      {view === 'table' ? (
+      {withScore > 0 && (view === 'table' || view === 'live') && (
+        <div className="mx-auto mb-4 flex max-w-xl gap-1 rounded-full bg-raised p-1 shadow-card">
+          {(
+            [
+              ['table', 'Aktualna', 'bg-brand'],
+              ['live', `● Live (${withScore})`, 'bg-live dark:text-surface'],
+            ] as const
+          ).map(([value, label, color]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => selectView(value)}
+              aria-pressed={view === value}
+              className={`flex-1 rounded-full py-2.5 text-sm font-bold ${view === value ? `text-white ${color}` : 'text-muted'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {view === 'live' && liveRanking ? (
+        <div className="mx-auto max-w-3xl">
+          <LiveRankingTable ranking={liveRanking} rewarded={data.rewarded_positions} />
+        </div>
+      ) : view === 'table' ? (
         <div className="mx-auto max-w-xl">
+          {inProgress > 0 && (
+            <div className="mb-4 rounded-xl bg-live-tint px-4 py-3 text-sm text-ink">
+              <strong>Trwające mecze: {inProgress}</strong> (z wynikiem live: {withScore}, bez wyniku:{' '}
+              {inProgress - withScore}). Ta tabela ich nie uwzględnia.
+              {withScore > 0 && (
+                <button
+                  type="button"
+                  onClick={() => selectView('live')}
+                  className="mt-1 block font-semibold text-live underline"
+                >
+                  Pokaż tabelę live
+                </button>
+              )}
+            </div>
+          )}
           {meEntry && (
             <div className="card card-body mb-4 flex items-center justify-between gap-3 border border-brand bg-brand-tint">
               <span className="leading-tight">

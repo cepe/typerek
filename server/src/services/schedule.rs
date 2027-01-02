@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use super::{Error, Result, notifications};
 use crate::domain::{Match, Pool, Score};
-use crate::store::{answers, matches, reminders};
+use crate::store::{answers, live_scores, matches, reminders};
 
 /// A change to a field that may be empty.
 #[derive(Clone, Copy, Default)]
@@ -159,6 +159,32 @@ pub fn edit_matches(
     Ok(())
 }
 
+/// Sets or, with `None`, removes the score of a match in progress. It is not news and counts
+/// for nothing.
+pub fn set_live_score(
+    conn: &mut Connection,
+    pool: &Pool,
+    id: i64,
+    now: DateTime<Utc>,
+    user_id: i64,
+    score: Option<Score>,
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    let game = matches::find(&tx, pool.tournament_id, id)?.ok_or(Error::NotFound)?;
+    if game.finished() {
+        return Err(Error::MatchFinished);
+    }
+    if !game.started(now) {
+        return Err(Error::MatchNotStarted);
+    }
+    match score {
+        Some(score) => live_scores::set(&tx, id, score, user_id)?,
+        None => live_scores::delete(&tx, id)?,
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 /// Changes a match. Entering its result queues the news about it.
 pub fn edit_match(
     conn: &mut Connection,
@@ -192,6 +218,10 @@ fn edit(
         reminders::forget(conn, id)?;
     }
     matches::update(conn, &game)?;
+    // The final result replaces the live score; a postponed match has none.
+    if game.finished() || !game.started(now) {
+        live_scores::delete(conn, id)?;
+    }
     // Only entering the result is news; later corrections are not.
     if !before.finished() && game.finished() {
         notifications::announce_result(conn, pool.tournament_id, &game)?;
