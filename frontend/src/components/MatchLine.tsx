@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import PoolLink from '@/components/PoolLink'
 import Flag from './Flag'
-import { formatTime, formattedScore } from '@/lib/format'
+import { ScoreBox } from '@/components/LiveScore'
+import { awaitsResult, formatTime } from '@/lib/format'
 import { useLocalStarted } from '@/lib/useLocalStarted'
 import type { Match } from '@/api/types'
 
@@ -43,7 +44,17 @@ function Countdown({ start }: { start: string }) {
 // with the score centered.
 // `started` can be passed from a parent that already holds the value to avoid a
 // duplicate hook call; when omitted, the component computes it internally.
-export default function MatchLine({ match, started }: { match: Match; started?: boolean }) {
+// `hideStatusOnPhone` is for a list that says on a phone, in a row of its own, that the
+// match is in progress.
+export default function MatchLine({
+  match,
+  started,
+  hideStatusOnPhone,
+}: {
+  match: Match
+  started?: boolean
+  hideStatusOnPhone?: boolean
+}) {
   const internal = useLocalStarted(match)
   const localStarted = started ?? internal
   const live = localStarted && !match.finished
@@ -52,9 +63,16 @@ export default function MatchLine({ match, started }: { match: Match; started?: 
       <span className="flex w-14 shrink-0 flex-col gap-0.5">
         <span className="text-sm font-semibold tabular-nums text-muted">{formatTime(match.start)}</span>
         {live && (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold leading-none text-highlight-fg">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-500 motion-safe:animate-pulse" aria-hidden="true" />
-            Trwa
+          <span
+            className={`items-center gap-1 text-[10px] font-bold leading-none ${
+              hideStatusOnPhone ? 'hidden sm:inline-flex' : 'inline-flex'
+            } ${match.live ? 'text-live' : 'text-highlight-fg'}`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full motion-safe:animate-pulse ${match.live ? 'bg-live' : 'bg-amber-500'}`}
+              aria-hidden="true"
+            />
+            {match.live ? 'Live' : awaitsResult(match.start) ? 'Czeka' : 'Trwa'}
           </span>
         )}
         {!localStarted && <Countdown start={match.start} />}
@@ -64,9 +82,7 @@ export default function MatchLine({ match, started }: { match: Match; started?: 
           {match.team_a}
           <Flag team={match.team_a} className="h-3.5 w-5 shrink-0 rounded-sm" />
         </span>
-        <span className="shrink-0 rounded-md bg-surface px-2 py-1 text-sm font-bold tabular-nums text-ink">
-          {formattedScore(match.result_a, match.result_b)}
-        </span>
+        <ScoreBox match={match} started={localStarted} />
         <span className="flex flex-1 items-center gap-2 font-semibold text-ink group-hover:text-brand">
           <Flag team={match.team_b} className="h-3.5 w-5 shrink-0 rounded-sm" />
           {match.team_b}

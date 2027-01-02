@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::app::App;
 use crate::domain::{Answer, Bet, Match, Odds, Player, Points, Pool, Standing, User};
+use crate::store::live_scores::LiveScore;
 
 #[derive(Serialize)]
 pub struct MatchView {
@@ -21,6 +22,8 @@ pub struct MatchView {
     /// The viewer's own bet.
     my_answer: Option<Bet>,
     my_locked: bool,
+    /// The score so far of a match in progress.
+    live: Option<LiveScore>,
 }
 
 impl MatchView {
@@ -37,7 +40,14 @@ impl MatchView {
             odds: game.odds,
             my_answer: mine.map(|answer| answer.bet),
             my_locked: mine.is_some_and(|answer| answer.locked),
+            live: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_live(mut self, live: Option<LiveScore>) -> Self {
+        self.live = live;
+        self
     }
 }
 
@@ -59,6 +69,12 @@ struct Participant {
 }
 
 impl MatchDetail {
+    #[must_use]
+    pub fn with_live(mut self, live: Option<LiveScore>) -> Self {
+        self.game.live = live;
+        self
+    }
+
     /// `answers` are all bets on this match, `standings` the current ranking in the
     /// order the participants should be listed.
     pub fn new(
@@ -97,13 +113,17 @@ impl ProfileMatch {
     pub fn list(
         matches: Vec<Match>,
         now: DateTime<Utc>,
+        mut live: HashMap<i64, LiveScore>,
         bet: impl Fn(&Match) -> Option<Bet>,
     ) -> Vec<Self> {
         matches
             .into_iter()
             .rev()
             .filter(|game| game.started(now))
-            .map(|game| Self { answer: bet(&game), game: MatchView::new(game, None, now) })
+            .map(|game| {
+                let score = live.remove(&game.id);
+                Self { answer: bet(&game), game: MatchView::new(game, None, now).with_live(score) }
+            })
             .collect()
     }
 }

@@ -24,6 +24,10 @@ pub enum Error {
     NotFound,
     #[error("the match has already started")]
     MatchStarted,
+    #[error("the match has not started yet")]
+    MatchNotStarted,
+    #[error("the match has its final result")]
+    MatchFinished,
     #[error("the bet is locked")]
     BetLocked,
     #[error("there is no bet to lock")]

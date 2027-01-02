@@ -28,6 +28,11 @@ module.exports = {
         // The top navigation bar. Bright brand green in light mode, a deep calm green
         // in dark mode (the bright brand green glares on a dark page).
         header: 'rgb(var(--header) / <alpha-value>)',
+        // Scores of matches in progress and the ranking they would give.
+        live: {
+          DEFAULT: 'rgb(var(--live) / <alpha-value>)',
+          tint: 'rgb(var(--live-tint) / <alpha-value>)',
+        },
         // Warm "highlight" used for live matches, the prize zone and notice banners.
         // Light amber in light mode, a muted warm-dark + light-amber text in dark mode,
         // so these accents stop glaring while staying readable.

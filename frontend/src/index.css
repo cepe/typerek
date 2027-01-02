@@ -24,6 +24,8 @@
     --danger-tint: 253 239 239; /* #FDEFEF */
     --highlight: 255 251 235; /* #FFFBEB amber-50 */
     --highlight-fg: 180 83 9; /* #B45309 amber-700 */
+    --live: 109 40 217;       /* #6D28D9 */
+    --live-tint: 243 240 255; /* #F3F0FF */
   }
 
   /* Dark mode (toggled by the `dark` class on <html>; see src/lib/theme.ts). A warm
@@ -44,6 +46,8 @@
     --danger-tint: 58 37 38;  /* #3A2526 */
     --highlight: 58 46 22;    /* #3A2E16 muted warm-dark */
     --highlight-fg: 252 211 77; /* #FCD34D amber-300 */
+    --live: 196 181 253;      /* #C4B5FD */
+    --live-tint: 46 36 75;    /* #2E244B */
   }
 
   html {
@@ -139,6 +143,8 @@
   .bet-locked { @apply pointer-events-none border-line bg-surface text-muted; }
   /* The viewer's pick before the result is known — neutral gray ("picked, undecided"). */
   .bet-pick { @apply border-[#969b9d] bg-[#969b9d] text-white shadow-sm; }
+  /* Match in progress: the viewer's pick that would score with the live score. */
+  .bet-live { @apply border-live bg-live text-white shadow-sm dark:text-gray-900; }
   /* Finished match: the viewer's pick that scored (strong green). */
   .bet-hit { @apply border-brand bg-brand text-white shadow-sm; }
   /* Finished match: the viewer's pick that missed (light red). */

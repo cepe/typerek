@@ -17,7 +17,7 @@ use crate::app::AppState;
 use crate::domain::{Bet, InvalidUsername, Player, Pool, User, Username};
 use crate::services::pools::{self, RoleChanges};
 use crate::services::{accounts, membership};
-use crate::store::{self, answers, matches, participations, roles, users};
+use crate::store::{self, answers, live_scores, matches, participations, roles, users};
 
 pub const USERNAME: Field = Field { key: "username", label: "Login" };
 
@@ -221,12 +221,13 @@ async fn show(
         None => return Err(ApiError::NotFound),
     };
     let matches = matches::of_tournament(&conn, pool.tournament_id)?;
+    let live = live_scores::of_tournament(&conn, pool.tournament_id)?;
     let bets: HashMap<i64, Bet> =
         answers::of_user(&conn, pool.id, id)?.into_iter().map(|a| (a.match_id, a.bet)).collect();
     let accuracy = matches.iter().filter_map(|game| game.payout(*bets.get(&game.id)?)).count();
     Ok(Json(Profile {
         user: ProfileOwner { id: user.id, username, accuracy },
-        started_matches: ProfileMatch::list(matches, Utc::now(), |game| {
+        started_matches: ProfileMatch::list(matches, Utc::now(), live, |game| {
             bets.get(&game.id).copied()
         }),
     }))

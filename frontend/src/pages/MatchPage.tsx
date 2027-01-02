@@ -9,13 +9,23 @@ import Flag from '@/components/Flag'
 import BetError from '@/components/BetError'
 import BetGrid from '@/components/BetGrid'
 import LockToggle from '@/components/LockToggle'
+import LiveEntry from '@/components/LiveEntry'
+import { ScoreBox, StatePill } from '@/components/LiveScore'
 import BetDistributionChart from '@/components/BetDistributionChart'
 import MatchTeamStats from '@/components/MatchTeamStats'
 import { BET_TYPES, betPillClass, winningBets } from '@/lib/bets'
-import { formatShort, formattedOdds, formattedScore, pointsDisplay } from '@/lib/format'
+import { formatShort, formatTime, formattedOdds, pointsDisplay } from '@/lib/format'
 import { useCurrentPool } from '@/lib/pool'
 import { useDocumentTitle } from '@/lib/useDocumentTitle'
 import { useSettings } from '@/lib/settings'
+import { useLocalStarted } from '@/lib/useLocalStarted'
+import type { MatchDetail } from '@/api/types'
+
+// The score in the header. Its own component, as the hook needs a loaded match.
+function Score({ match }: { match: MatchDetail }) {
+  const started = useLocalStarted(match)
+  return <ScoreBox match={match} started={started} large />
+}
 
 export default function MatchPage() {
   const { id = '' } = useParams()
@@ -35,6 +45,8 @@ export default function MatchPage() {
 
   const scored = match.finished ? new Set(winningBets(match.result_a, match.result_b)) : null
   const live = match.started && !match.finished
+  // The bets that would score if the match ended as it stands.
+  const liveScored = new Set(match.live ? winningBets(match.live.result_a, match.live.result_b) : [])
   // "Favourites only" lets you pull your starred players out of a long participant
   // list without scrolling (your own row stays too); it stacks with the chart's
   // result filter.
@@ -68,9 +80,7 @@ export default function MatchPage() {
             {match.team_a}
             <Flag team={match.team_a} className="h-5 w-7 shrink-0 rounded-sm" />
           </div>
-          <div className="shrink-0 rounded-lg bg-surface px-4 py-2 text-2xl font-bold tabular-nums text-ink">
-            {formattedScore(match.result_a, match.result_b)}
-          </div>
+          <Score match={match} />
           <div className="flex flex-1 items-center gap-4 text-left text-lg font-bold text-ink">
             <Flag team={match.team_b} className="h-5 w-7 shrink-0 rounded-sm" />
             {match.team_b}
@@ -78,16 +88,16 @@ export default function MatchPage() {
         </div>
         {live && (
           <p className="mt-3 text-center">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-highlight px-2.5 py-0.5 text-xs font-bold text-highlight-fg">
-              <span className="h-2 w-2 rounded-full bg-amber-500 motion-safe:animate-pulse" aria-hidden="true" />
-              Trwa
-            </span>
+            <StatePill match={match} />
           </p>
         )}
         <p className="mt-3 text-center text-sm text-muted">
           <i className="far fa-clock" aria-hidden="true" /> {formatShort(match.start)}
+          {match.live && ` · wynik wpisany ${formatTime(match.live.updated_at)}`}
         </p>
       </section>
+
+      {live && pool?.can_manage_matches && <LiveEntry match={match} />}
 
       <MatchTeamStats match={match} />
 
@@ -108,9 +118,26 @@ export default function MatchPage() {
             match={match}
             myAnswer={match.my_answer}
             pending={placeBet.isPending}
+            liveHit={match.my_answer != null && liveScored.has(match.my_answer)}
             onBet={pool?.joined ? (result) => placeBet.mutate({ matchId: match.id, result }) : undefined}
           />
           <BetError placeBet={placeBet} />
+          {match.live && match.my_answer && (
+            <p
+              className={`mt-3 rounded-lg px-3 py-2 text-sm font-semibold ${
+                liveScored.has(match.my_answer) ? 'bg-live-tint text-live' : 'bg-surface text-muted'
+              }`}
+            >
+              {liveScored.has(match.my_answer) ? (
+                <>
+                  Teraz trafiasz: +{pointsDisplay(match.odds[match.my_answer] ?? 0)} pkt
+                  <span className="block font-normal">jeśli mecz skończy się tym wynikiem</span>
+                </>
+              ) : (
+                'Teraz nie trafiasz'
+              )}
+            </p>
+          )}
         </div>
       </section>
 
@@ -198,6 +225,11 @@ export default function MatchPage() {
                       a fixed column (ml-auto against the flex-1 name), so they line up
                       down the list and it's easy to work out how a correct bet (its odds
                       are in the pill) moves them. */}
+                  {participant.result && liveScored.has(participant.result) && (
+                    <span className="shrink-0 text-xs font-bold text-live">
+                      +{pointsDisplay(match.odds[participant.result] ?? 0)}
+                    </span>
+                  )}
                   {matchOrderByRanking && participant.points != null && (
                     <span className="ml-auto shrink-0 pl-2 text-xs font-normal text-muted tabular-nums">
                       {pointsDisplay(participant.points)} pkt

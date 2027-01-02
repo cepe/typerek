@@ -1,9 +1,10 @@
 import { useSearchParams } from 'react-router-dom'
 import { useMatches, usePlaceBet } from '@/api/hooks'
 import { formatDateLong, groupByDay, relativeDay } from '@/lib/format'
-import { BET_LEGEND, BET_TYPES } from '@/lib/bets'
+import { BET_LEGEND, BET_TYPES, winningBets } from '@/lib/bets'
 import PoolLink from '@/components/PoolLink'
 import MatchLine from '@/components/MatchLine'
+import { LivePick, StatePill } from '@/components/LiveScore'
 import { useLocalStarted } from '@/lib/useLocalStarted'
 import BetError from '@/components/BetError'
 import BetGrid from '@/components/BetGrid'
@@ -30,9 +31,9 @@ function MatchRow({ match }: { match: Match }) {
   const live = localStarted && !match.finished
   return (
     <div
-      className={`flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-5${live ? ' bg-highlight/70' : ''}`}
+      className={`flex flex-col gap-3 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4 sm:px-5${live && !match.live ? ' bg-highlight/70' : ''}`}
     >
-      <MatchLine match={match} started={localStarted} />
+      <MatchLine match={match} started={localStarted} hideStatusOnPhone />
       {/* Pills, plus a fixed padlock slot on the right when the feature is
           on. The slot is reserved in every row (lock or empty) so the 6
           columns share one offset, matching the legend's trailing spacer. */}
@@ -43,6 +44,11 @@ function MatchRow({ match }: { match: Match }) {
             myAnswer={match.my_answer}
             pending={placeBet.isPending}
             started={localStarted}
+            liveHit={
+              match.my_answer != null &&
+              match.live != null &&
+              winningBets(match.live.result_a, match.live.result_b).includes(match.my_answer)
+            }
             onBet={joined ? (result: BetType) => placeBet.mutate({ matchId: match.id, result }) : undefined}
           />
           <BetError placeBet={placeBet} />
@@ -53,6 +59,12 @@ function MatchRow({ match }: { match: Match }) {
           </div>
         )}
       </div>
+      {live && (
+        <div className="flex flex-wrap items-center justify-center gap-2 sm:hidden">
+          <StatePill match={match} />
+          <LivePick match={match} />
+        </div>
+      )}
     </div>
   )
 }

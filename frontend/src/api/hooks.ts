@@ -17,6 +17,7 @@ import type {
   MatchList,
   MergePlan,
   Pool,
+  LiveRanking,
   Ranking,
   RankingHistory,
   User,
@@ -28,6 +29,7 @@ export const queryKeys = {
   matches: ['matches'] as const,
   match: (id: number | string) => ['matches', String(id)] as const,
   ranking: ['ranking'] as const,
+  liveRanking: ['ranking', 'live'] as const,
   rankingHistory: ['ranking', 'history'] as const,
   virtualPlayer: (key: string) => ['ranking', 'virtual', key] as const,
   pools: ['pools'] as const,
@@ -40,26 +42,53 @@ export const queryKeys = {
 
 // ── Queries ───────────────────────────────────────────────────────────────────
 // Reads a resource of the pool in scope (see lib/pool), once that is known.
-function usePoolQuery<T>(queryKey: readonly unknown[], path: string, enabled = true) {
+function usePoolQuery<T>(
+  queryKey: readonly unknown[],
+  path: string,
+  enabled = true,
+  refetchInterval?: (data: T | undefined) => number | false,
+) {
   const pool = usePoolScope()
   const known = useCurrentPool() !== undefined
-  return useQuery({
+  return useQuery<T>({
     queryKey: pool.key(queryKey),
     queryFn: () => api.get<T>(pool.api(path)),
     enabled: enabled && known,
+    refetchInterval: refetchInterval && ((query) => refetchInterval(query.state.data as T | undefined)),
   })
 }
 
+// How often to look for news of a match in progress.
+const LIVE_REFETCH = 30_000
+
+// Keeps asking while one of the matches is played, and from the start of the next one.
+function untilNextCheck(matches: Pick<Match, 'start' | 'finished'>[]): number | false {
+  const waits = matches.filter((m) => !m.finished).map((m) => new Date(m.start).getTime() - Date.now())
+  // A timer cannot wait for weeks.
+  return waits.length > 0 && Math.min(Math.max(LIVE_REFETCH, Math.min(...waits)), 60 * 60_000)
+}
+
 export function useMatches() {
-  return usePoolQuery<MatchList>(queryKeys.matches, '/matches')
+  return usePoolQuery<MatchList>(queryKeys.matches, '/matches', true, (list) =>
+    untilNextCheck(list?.not_finished ?? []),
+  )
 }
 
 export function useMatch(id: number | string) {
-  return usePoolQuery<MatchDetail>(queryKeys.match(id), `/matches/${id}`)
+  return usePoolQuery<MatchDetail>(queryKeys.match(id), `/matches/${id}`, true, (match) =>
+    untilNextCheck(match ? [match] : []),
+  )
 }
 
 export function useRanking() {
   return usePoolQuery<Ranking>(queryKeys.ranking, '/ranking')
+}
+
+// Asked once a minute even with nothing in progress, as a match may start any time.
+export function useLiveRanking() {
+  return usePoolQuery<LiveRanking>(queryKeys.liveRanking, '/ranking/live', true, (ranking) =>
+    ranking?.matches.length ? LIVE_REFETCH : 2 * LIVE_REFETCH,
+  )
 }
 
 export function useRankingHistory(enabled: boolean) {
@@ -205,6 +234,18 @@ export function useUpdateMatch(id: number) {
   return useMatchMutation((attributes: Record<string, unknown>, url) =>
     api.put<MatchDetail>(url(`/matches/${id}`), attributes),
   )
+}
+
+// Sets the score so far of a match in progress, or removes it with null.
+export function useSetLiveScore(id: number) {
+  const qc = useQueryClient()
+  const pool = usePoolScope()
+  return useMatchMutation(async (score: { result_a: number; result_b: number } | null, url) => {
+    const path = url(`/matches/${id}/live`)
+    await (score ? api.put<null>(path, score) : api.delete(path))
+    // Pending until the new score is shown, as the next tap counts on from it.
+    await qc.refetchQueries({ queryKey: pool.key(queryKeys.match(id)) })
+  })
 }
 
 // Tells what adding the matches would do, without adding them.

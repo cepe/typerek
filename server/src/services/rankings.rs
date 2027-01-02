@@ -3,9 +3,11 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use chrono::{DateTime, Utc};
 use rusqlite::{Connection, Result};
 
-use crate::domain::{self, Answer, Match, Player, Pool, Progress, Standing};
+use crate::domain::{self, Answer, Bet, Match, Player, Points, Pool, Progress, Standing};
+use crate::store::live_scores::{self, LiveScore};
 use crate::store::{Revision, Revisions, answers, matches, participations};
 
 pub struct Rankings {
@@ -34,6 +36,58 @@ impl Rankings {
             Ok(domain::history(&players, &finished, &answers))
         })
     }
+}
+
+/// The matches in progress, and the ranking as it will be if those with a live score end so.
+pub struct LiveRanking {
+    /// Those without a score too, which do not count.
+    pub matches: Vec<(Match, Option<LiveScore>)>,
+    pub entries: Vec<LiveEntry>,
+}
+
+pub struct LiveEntry {
+    pub standing: Standing,
+    /// The bet on each of the matches in progress, in their order, and what it would score.
+    pub bets: Vec<(Option<Bet>, Points)>,
+}
+
+/// Computed on every request: it is only asked for while a match is played.
+pub fn live(conn: &Connection, pool: &Pool, now: DateTime<Utc>) -> Result<LiveRanking> {
+    let mut scores_so_far = live_scores::of_tournament(conn, pool.tournament_id)?;
+    let (players, mut counted, answers) = scores(conn, pool)?;
+    let playing: Vec<(Match, Option<LiveScore>)> =
+        matches::of_tournament(conn, pool.tournament_id)?
+            .into_iter()
+            .filter(|game| game.started(now) && !game.finished())
+            .map(|game| {
+                let live = scores_so_far.remove(&game.id);
+                (game, live)
+            })
+            .collect();
+    // As if they had ended with the score they have now.
+    let as_ended: Vec<Match> = playing
+        .iter()
+        .map(|(game, live)| Match { score: live.as_ref().map(LiveScore::score), ..game.clone() })
+        .collect();
+    counted.extend(as_ended.iter().filter(|game| game.finished()).cloned());
+    counted.sort_by_key(|game| (game.start, game.id));
+
+    let bets: HashMap<(i64, i64), Bet> =
+        answers.iter().map(|a| ((a.user_id, a.match_id), a.bet)).collect();
+    let entries = domain::standings(&players, &counted, &answers)
+        .into_iter()
+        .map(|standing| {
+            let bets = as_ended
+                .iter()
+                .map(|game| {
+                    let bet = bets.get(&(standing.user.id, game.id)).copied();
+                    (bet, bet.and_then(|bet| game.payout(bet)).unwrap_or_default())
+                })
+                .collect();
+            LiveEntry { standing, bets }
+        })
+        .collect();
+    Ok(LiveRanking { matches: playing, entries })
 }
 
 /// What a ranking is computed from.
